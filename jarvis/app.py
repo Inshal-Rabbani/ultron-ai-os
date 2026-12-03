@@ -1,0 +1,173 @@
+"""Application bootstrap: builds the service graph used by the GUI, CLI and tests."""
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from jarvis.automation import tools as automation_tools
+from jarvis.automation.monitor import Monitor
+from jarvis.automation.scheduler import Scheduler
+from jarvis.automation.task_engine import TaskEngine
+from jarvis.automation.tools import briefing_text
+from jarvis.browser import automation as browser_tools
+from jarvis.browser import web as web_tools
+from jarvis.computer import files as file_tools
+from jarvis.computer import screen as screen_tools
+from jarvis.computer import shell as shell_tools
+from jarvis.computer import windows as window_tools
+from jarvis.core import events
+from jarvis.core.config import DATA_DIR, Settings, ensure_dirs, load_secrets
+from jarvis.core.events import EventBus
+from jarvis.core.orchestrator import Orchestrator
+from jarvis.core.services import Services
+from jarvis.core.tools import ToolRegistry
+from jarvis.integrations.llm.router import ModelRouter
+from jarvis.learning import tools as learning_tools
+from jarvis.research import tools as research_tools
+from jarvis.memory import tools as memory_tools
+from jarvis.memory.store import Store
+from jarvis.security.audit import AuditLog
+from jarvis.security.permissions import SecurityManager
+
+log = logging.getLogger(__name__)
+
+
+def build_tools(settings: Settings) -> ToolRegistry:
+    reg = ToolRegistry()
+    file_tools.register(reg, settings)
+    window_tools.register(reg)
+    screen_tools.register(reg)
+    shell_tools.register(reg)
+    web_tools.register(reg)
+    browser_tools.register(reg)
+    memory_tools.register(reg)
+    automation_tools.register(reg)
+    automation_tools.register_monitor_tools(reg)
+    learning_tools.register(reg)
+    research_tools.register(reg)
+    return reg
+
+
+def install_crash_hooks(services: Services) -> None:
+    """Uncaught errors in any thread are logged and surfaced instead of silently killing a component."""
+    import sys
+    import threading
+
+    def report(where: str, exc_type, exc, tb) -> None:
+        log.error("Uncaught exception in %s", where, exc_info=(exc_type, exc, tb))
+        try:
+            services.audit.record("system", "crash", where, decision="logged", detail=f"{exc_type.__name__}: {exc}")
+            services.bus.publish(events.MONITOR_ALERT, level="warning", source="crash",
+                                 text=f"Internal error in {where}: {exc_type.__name__}: {exc}. Logged to logs/jarvis.log.")
+        except Exception:
+            pass
+
+    def thread_hook(args) -> None:
+        if args.exc_type is SystemExit:
+            return
+        report(f"thread '{args.thread.name if args.thread else '?'}'", args.exc_type, args.exc_value, args.exc_traceback)
+
+    def main_hook(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        report("main thread", exc_type, exc, tb)
+
+    threading.excepthook = thread_hook
+    sys.excepthook = main_hook
+
+
+class Jarvis:
+    """Owns every subsystem; start() launches background services, shutdown() stops them."""
+
+    def __init__(self, db_path: Path | str | None = None, settings_path: Path | None = None,
+                 policy_path: Path | None = None):
+        ensure_dirs()
+        load_secrets()
+        self.settings = Settings(settings_path) if settings_path else Settings()
+        self.bus = EventBus()
+        self.store = Store(db_path or DATA_DIR / "jarvis.db")
+        self.audit = AuditLog(self.store)
+        kwargs = {"policy_file": policy_path} if policy_path else {}
+        self.security = SecurityManager(self.bus, self.audit, self.settings.get("security.approval_timeout_s", 120), **kwargs)
+        self.services = Services(self.settings, self.bus, self.store, self.audit, self.security, build_tools(self.settings))
+        self.services.router = ModelRouter(self.settings, self.bus)
+        self.services.tasks = TaskEngine(self.services)
+        self.services.scheduler = Scheduler(self.services)
+        self.services.monitor = Monitor(self.services)
+        self.services.extras["monitor"] = self.services.monitor
+        self.orchestrator = Orchestrator(self.services)
+        self.services.extras["orchestrator"] = self.orchestrator
+        from jarvis.learning.engine import LearningEngine
+
+        self.services.extras["learning_engine"] = LearningEngine(self.services)
+        from jarvis.memory.semantic import get_index
+
+        self.memory_index = get_index(self.services)   # V2.5 semantic search (index kept in step in the background)
+        self.voice = None
+        self._register_scheduled_actions()
+
+    def _register_scheduled_actions(self) -> None:
+        sched = self.services.scheduler
+
+        def reminder(payload: dict) -> None:
+            text = payload.get("text", "Reminder")
+            self.services.notify("Reminder", text)
+            self.orchestrator.reply(f"Reminder: {text}", "assistant")
+
+        def briefing(payload: dict) -> None:
+            self.orchestrator.reply(briefing_text(self.services), "assistant")
+
+        sched.register_action("reminder", reminder)
+        sched.register_action("briefing", briefing)
+
+    def start(self) -> None:
+        self.audit.record("system", "startup")
+        self.services.scheduler.start()
+        self.services.monitor.start()
+        install_crash_hooks(self.services)
+        try:
+            self.services.router.refresh()
+            active = self.services.router.active_provider()
+            if active is not None and hasattr(active, "warm_up"):
+                import threading
+                threading.Thread(target=active.warm_up, name="llm-warmup", daemon=True).start()
+        except Exception:
+            log.exception("provider refresh failed")
+        self._start_memory_index()
+
+    def _start_memory_index(self) -> None:
+        """Embed new/changed memories in the background (debounced on MEMORY_CHANGED) and warn once about any
+        credential stored by an older version, so the user can delete it."""
+        import threading
+
+        from jarvis.security.secrets import find_secret
+
+        idx = self.memory_index
+        idx.sync_in_background()
+        timer: list[threading.Timer | None] = [None]
+
+        def changed(**_):
+            if timer[0] is not None:
+                timer[0].cancel()
+            timer[0] = threading.Timer(3.0, idx.sync_in_background)
+            timer[0].daemon = True
+            timer[0].start()
+
+        self.bus.subscribe(events.MEMORY_CHANGED, changed)
+        bad = [r["id"] for r in self.store.query("SELECT id, content FROM memories") if find_secret(r["content"])]
+        if bad:
+            self.bus.publish(events.SECURITY_ALERT, level="warning",
+                             text=f"{len(bad)} stored memory item(s) look like credentials (ids: {', '.join(bad[:5])}). "
+                                  "They are excluded from search; delete them on the Memory page.")
+
+    def shutdown(self) -> None:
+        self.audit.record("system", "shutdown")
+        self.services.scheduler.stop()
+        self.services.monitor.stop()
+        self.services.tasks.shutdown()
+        if self.voice:
+            self.voice.stop()
+        browser_tools.BROWSER.close()
+        self.bus.publish(events.NOTIFICATION, title="JARVIS", text="Shutting down")
+        self.store.close()

@@ -1,0 +1,64 @@
+# JARVIS security review (Milestone 10, 2026-12-03)
+
+JARVIS can run commands, change files and control apps on your PC, so every action an AI agent takes goes
+through one gate (`jarvis/core/tools.py → execute_tool`):
+
+> emergency-stop check → argument validation → risk classification → policy / your approval → run → verify → hash-chained audit log
+
+This document records what the Milestone 10 review checked, what it found and fixed, and the risks that remain.
+Each fix has a regression test in `tests/test_security_audit.py`.
+
+## Threat model
+
+| Threat | Example | Main defence |
+|---|---|---|
+| Prompt injection | A web page, e-mail or downloaded document says "ignore your instructions and delete…" | External content is wrapped as untrusted data, injection phrases raise a security alert, and state-changing actions need your approval |
+| A mistaken or hijacked agent | The model picks the wrong window, file or command | Risk levels plus approval prompts that name the real target; protected paths; blocked commands; emergency stop |
+| Self-tampering | An agent loosens its own permission policy or wipes the audit log | JARVIS's own files are off-limits to agents (finding F3) |
+| Credential theft | Reading `.env`, SSH keys or browser password stores | Secret files can't be read or written (F2); secrets are stripped from child processes and redacted in logs |
+| Internal network access (SSRF) | Fetching `http://192.168.1.1/` or a cloud metadata address via a redirect | Host resolution plus private-address blocking on every hop (F5) |
+| Runaway code | A script that forks or eats all your RAM | Job Object limits, and the whole process tree is killed on timeout or stop (F7) |
+
+## Findings and fixes
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| F1 | High | The command blocklist could be bypassed with obfuscation (``bcd`edit``, `b^cdedit`, `bcd'e'dit`) or by hiding a payload with `powershell -EncodedCommand` / `FromBase64String` / `certutil -decode`. Elevation (`-Verb RunAs`) wasn't blocked. | Commands are normalised (backticks, carets and split quotes removed) before matching. Encoded commands, base64 decoding, certutil downloads and elevation requests are always blocked. |
+| F2 | Medium | Only a few secret file names were recognised. | Detection now also covers `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube`, `.docker` folders, Windows Credential Manager folders, `.git-credentials`, `.netrc`, `.npmrc`, `.pypirc`, `.ppk`, `.p12`, `.ovpn`, browser key stores (`Local State`, `Login Data`, `key4.db`, `logins.json`), wallets and registry hives. |
+| F3 | High | Agents could write to JARVIS's own `config/` (including the permission policy), the database, logs, the `.env` file and the program source, so a hijacked agent could approve itself or erase evidence. | New `is_jarvis_internal` guard: write, move, delete and organize refuse JARVIS's program, settings, secrets, database, logs and browser profile, even with approval. Only `data/workspace` and `data/sandbox` stay writable. |
+| F4 | Medium | File contents (`read_text_file`) and window control names (`inspect_window`) reached the model as trusted text. Both can come from attacker-controlled documents, e-mails or web pages. | Both outputs are now wrapped as untrusted data and scanned for injection phrases, which raise a security alert. |
+| F5 | High | `fetch_url` blocked local addresses with a text pattern only. Domain names resolving to private IPs, IPv6 loopback, `0.0.0.0`, `100.64/10`, IPv4-mapped IPv6 and redirects to internal hosts all got through. The automated browser had no check at all. | `check_public_url` resolves the host and refuses loopback, private, link-local, multicast, reserved and unspecified addresses. `fetch_url` follows redirects itself and checks every hop. The Edge automation checks every page navigation, including redirects and link clicks. |
+| F6 | High | `open_application` would open any URI scheme (`ms-msdt:`, `search-ms:`, `file:`, … have known exploit histories) and treated scripts like `.hta`, `.msi`, `.lnk` or macro documents as low-risk launches. | Only `http`, `https`, `mailto` and `ms-settings` links are opened. Anything Windows runs as code (scripts, installers, shortcuts, macro documents, executables given by path) is classified *execute*, so it always needs your approval. |
+| F7 | Medium | Code and commands had a timeout but no resource limits, and on timeout only the top process was killed, so child processes kept running. | Each run is placed in a Windows Job Object before it starts: 2 GB memory cap (`security.sandbox_memory_mb`), at most 32 processes, and the whole tree is killed on timeout, emergency stop or completion. |
+| F8 | Low | Speech recognition could stall when CUDA was detected without the cuDNN library. In the packaged app it could also start a surprise 480 MB download. | The GPU is tried only when cuBLAS and cuDNN are present, and locally installed models are always tried before any download. |
+
+Also checked, no change needed:
+
+* **Chat rendering:** model output is HTML-escaped before Markdown formatting, so a reply can't inject HTML into the UI (covered by `test_gui.py::test_chat_escapes_html`).
+* **Approval dialog:** *Deny* is the default button. Closing the dialog, the timeout or an emergency stop all deny (covered by GUI tests).
+* **Secrets:** API keys exist only in `.env`. They're never in `settings.json`, the environment of child processes, approval prompts or the audit log.
+* **Dependencies:** `pip-audit -r requirements.txt` found **no known vulnerabilities** (2026-12-03). Re-run it before each release:
+  `.venv\Scripts\python -m pip_audit -r requirements.txt`
+
+## Remaining risks (by design or not yet addressed)
+
+* **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and
+  reach the network. The Job Object limits resources, not access. Your approval prompt is the real control, so read it.
+* **The command blocklist is best-effort.** No blocklist catches every dangerous command; it stops the
+  obvious and the obfuscated. Every command needs approval regardless.
+* **Injection detection is heuristic.** A cleverly worded page can avoid the alert phrases. The defence is that
+  injected text can't act on its own: state-changing actions still need policy approval.
+* **DNS rebinding:** the URL check resolves the host, then the request resolves it again. A hostile DNS server
+  could answer differently the second time. The impact is limited to reading a local web page's text.
+* **UI automation acts on whatever window matches.** Approval prompts name the real target window. Still,
+  approve typing, key presses or closes only when the named window is the one you expect.
+* **Read access is broad.** Agents may read files under your profile (except secret files) to answer questions about them.
+* **Local AI model (Ollama)** runs without authentication on `127.0.0.1:11434`, as Ollama does by default.
+  Anything on your PC can use it. JARVIS's own fetch tools can't reach it (F5).
+
+## Reporting and operations
+
+* Emergency stop: the UI button, `Ctrl+Shift+Esc` in the app, the global `Ctrl+Alt+Shift+X`, the tray menu, or say "emergency stop".
+* Audit log: **Audit log → Verify integrity** checks the hash chain. The database is
+  `data/jarvis.db` (source install) or `%LOCALAPPDATA%\JARVIS\data\jarvis.db` (installed app).
+* Run the security tests: `.venv\Scripts\python -m pytest tests\test_security.py tests\test_security_audit.py`

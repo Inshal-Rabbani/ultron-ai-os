@@ -1,0 +1,285 @@
+"""GUI tests (pytest-qt). Rendered off-screen so nothing appears on the desktop."""
+import os
+import threading
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QPushButton  # noqa: E402
+
+from jarvis.core.tools import execute_tool  # noqa: E402
+
+
+@pytest.fixture
+def win(jarvis, qtbot, monkeypatch):
+    from jarvis.interface import main_window
+    from jarvis.interface.theme import QSS
+
+    # never grab the real global emergency-stop hotkey from a running JARVIS
+    monkeypatch.setattr(main_window.GlobalHotkey, "start", lambda self: None)
+    monkeypatch.setattr(main_window.GlobalHotkey, "stop", lambda self: None)
+    qtbot_app = qtbot  # noqa: F841
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance().setStyleSheet(QSS)
+    jarvis.settings.set("voice.clap_to_open", False, persist=False)  # never open the real microphone in tests
+    jarvis.settings.set("voice.enabled", False, persist=False)
+    w = main_window.MainWindow(jarvis)
+    qtbot.addWidget(w)
+    w.show()
+    yield w
+    # stop page refresh timers before the jarvis fixture closes the database
+    from PySide6.QtCore import QTimer
+
+    for t in w.findChildren(QTimer):
+        t.stop()
+    w.tray.hide()
+    w.bridge.close()
+    w.hide()
+    w.deleteLater()
+    QApplication.processEvents()
+
+
+def chat_text(w):
+    return w.chat.view.toPlainText()
+
+
+def test_window_and_all_pages_render(win, qtbot):
+    assert win.isVisible() and win.width() >= 1000
+    assert win.stack.count() == 10 == len(win.nav_buttons)
+    for i in range(win.stack.count()):
+        win._nav(i)
+        qtbot.wait(30)
+        assert win.stack.currentIndex() == i and win.nav_buttons[i].isChecked()
+    assert "offline" in win.provider_label.text().lower()
+    assert "All systems online" in chat_text(win)
+
+
+def test_chat_command_round_trip(win, qtbot):
+    win.chat.input.setPlainText("help") if hasattr(win.chat.input, "setPlainText") else win.chat.input.setText("help")
+    win._on_send("help", False)
+    qtbot.waitUntil(lambda: "YOU" in chat_text(win) and chat_text(win).count("JARVIS") >= 2, timeout=5000)
+
+
+def test_chat_escapes_html(win):
+    win.chat.add("assistant", "<img src=x onerror=alert(1)> **bold** https://example.com", "research")
+    text = chat_text(win)
+    assert "<img src=x onerror=alert(1)>" in text  # shown literally, not rendered
+    assert "**bold**" not in text and "bold" in text
+
+
+def _run_in_thread(fn):
+    box = {}
+
+    def run():
+        try:
+            box["r"] = fn()
+        except BaseException as e:  # noqa: BLE001 - inspected by the test
+            box["e"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t, box
+
+
+def _dialog(win, qtbot):
+    qtbot.waitUntil(lambda: bool(win._approvals), timeout=5000)
+    return next(iter(win._approvals.values()))
+
+
+def _button(dlg, label):
+    return next(b for b in dlg.findChildren(QPushButton) if b.text() == label)
+
+
+def test_approval_dialog_approve(win, jarvis, qtbot, workdir):
+    jarvis.security.approver = None  # real UI approval path
+    f = workdir / "draft.txt"
+    f.write_text("old", encoding="utf-8")
+    t, box = _run_in_thread(lambda: execute_tool(jarvis.services, "write_text_file",
+                                                 {"path": str(f), "content": "new", "overwrite": True}, "content"))
+    dlg = _dialog(win, qtbot)
+    assert "DESTRUCTIVE" in dlg.findChildren(type(dlg.countdown))[0].text() or dlg.req["risk"] == "destructive"
+    assert str(f) in dlg.req["summary"]
+    qtbot.mouseClick(_button(dlg, "Approve"), Qt.LeftButton)
+    t.join(10)
+    assert box["r"].ok and f.read_text(encoding="utf-8") == "new"
+    assert not win._approvals
+
+
+def test_approval_dialog_deny_is_default(win, jarvis, qtbot, workdir):
+    jarvis.security.approver = None
+    f = workdir / "keep.txt"
+    f.write_text("keep me", encoding="utf-8")
+    t, box = _run_in_thread(lambda: execute_tool(jarvis.services, "write_text_file",
+                                                 {"path": str(f), "content": "x", "overwrite": True}, "content"))
+    dlg = _dialog(win, qtbot)
+    assert _button(dlg, "Deny").isDefault()
+    qtbot.mouseClick(_button(dlg, "Deny"), Qt.LeftButton)
+    t.join(10)
+    assert not box["r"].ok and "Permission denied" in box["r"].output
+    assert f.read_text(encoding="utf-8") == "keep me"
+
+
+def test_closing_dialog_denies(win, jarvis, qtbot, workdir):
+    jarvis.security.approver = None
+    f = workdir / "keep2.txt"
+    f.write_text("keep", encoding="utf-8")
+    t, box = _run_in_thread(lambda: execute_tool(jarvis.services, "write_text_file",
+                                                 {"path": str(f), "content": "x", "overwrite": True}, "content"))
+    _dialog(win, qtbot).close()
+    t.join(10)
+    assert not box["r"].ok and f.read_text(encoding="utf-8") == "keep"
+
+
+def test_emergency_stop_button_cancels_pending_approval(win, jarvis, qtbot, workdir):
+    jarvis.security.approver = None
+    f = workdir / "keep3.txt"
+    f.write_text("keep", encoding="utf-8")
+    t, box = _run_in_thread(lambda: execute_tool(jarvis.services, "write_text_file",
+                                                 {"path": str(f), "content": "x", "overwrite": True}, "content"))
+    _dialog(win, qtbot)
+    qtbot.mouseClick(win.stop_btn, Qt.LeftButton)
+    t.join(10)
+    assert jarvis.security.stopped
+    assert not t.is_alive() and f.read_text(encoding="utf-8") == "keep"
+    assert type(box.get("e")).__name__ == "EmergencyStop"  # the waiting tool call was aborted, not approved
+    qtbot.waitUntil(lambda: "RESUME" in win.stop_btn.text(), timeout=3000)
+    qtbot.waitUntil(lambda: not win._approvals, timeout=3000)
+    qtbot.waitUntil(lambda: "Emergency stop engaged" in chat_text(win), timeout=3000)
+    # tools refuse to run while stopped
+    with pytest.raises(Exception):
+        execute_tool(jarvis.services, "list_windows", {}, "computer")
+    qtbot.mouseClick(win.stop_btn, Qt.LeftButton)
+    assert not jarvis.security.stopped
+    qtbot.waitUntil(lambda: "EMERGENCY STOP" in win.stop_btn.text(), timeout=3000)
+
+
+def test_close_hides_to_tray_and_clap_summons(win, jarvis, qtbot):
+    jarvis.settings.set("voice.clap_greeting", False, persist=False)  # no speech in tests
+    win.close()
+    assert not win.isVisible()  # still running in the tray
+    from jarvis.core import events
+
+    jarvis.bus.publish(events.CLAP_DETECTED)
+    qtbot.waitUntil(win.isVisible, timeout=3000)
+
+
+def test_clap_greeting_in_chat(win, jarvis, qtbot, monkeypatch):
+    monkeypatch.setattr(win, "_ensure_voice", lambda: False)  # no audio output in tests
+    win.hide()
+    win.summon("clap")
+    assert win.isVisible()
+    qtbot.waitUntil(lambda: any(w in chat_text(win) for w in ("At your service", "All systems online",
+                                                              "You rang", "Online and ready")), timeout=3000)
+
+
+def test_state_label_reflects_halt(win, jarvis, qtbot):
+    jarvis.security.emergency_stop("test")
+    qtbot.waitUntil(lambda: win.state_label.text() == "HALTED", timeout=3000)
+    jarvis.security.reset_stop()
+    qtbot.waitUntil(lambda: win.state_label.text() == "OFFLINE MODE", timeout=3000)
+
+
+def test_skills_page_approval_is_a_user_action(win, jarvis, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    from jarvis.learning.library import SkillLibrary
+
+    lib = SkillLibrary(jarvis.services.store)
+    code = "def run(x):\n    return x * 2\n"
+    tests = "from skill import run\n" + "".join(f"def test_{i}():\n    assert run({i}) == {2 * i}\n" for i in range(4))
+    sid, v = lib.save("double it", "Double a number.", kind="code", stage="implemented", code=code, tests=tests)
+    lib.record_tests(sid, v, 4, 0, "4 passed")
+    lib.save("double it", "Double a number.", kind="code", stage="implemented", code=code, tests=tests, note="v2")
+    lib.record_tests(sid, 2, 4, 0, "4 passed")
+    page = win.skills_page
+    win._nav(win.stack.indexOf(page))
+    assert page.table.rowCount() == 1 and page.table.item(0, 2).text() == "verified"
+    assert not page.buttons["Approve"].isEnabled()                 # nothing selected yet
+    page.table.selectRow(0)
+    assert page.buttons["Approve"].isEnabled() and not page.buttons["Revoke"].isEnabled()
+    assert "double_it" in page.details.toPlainText() and "test_skill.py" in page.details.toPlainText()
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    page.buttons["Approve"].click()
+    assert not lib.get(sid)["approved"]                             # declining the dialog changes nothing
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    page.buttons["Approve"].click()
+    assert lib.get(sid)["approved"] and page.table.item(0, 7).text() == "in use"
+    assert jarvis.services.store.query("SELECT 1 FROM audit_log WHERE action='skill.approve'")
+
+    page.table.selectRow(0)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][0], True))
+    page.buttons["Roll back…"].click()
+    s = lib.get(sid)
+    assert s["current_version"] == 3 and not s["approved"]           # a rollback needs approval again
+    page.table.selectRow(0)
+    page.buttons["Disable"].click()
+    assert not lib.get(sid)["enabled"]
+    page.table.selectRow(0)
+    page.buttons["Delete"].click()
+    assert lib.get(sid) is None and page.table.rowCount() == 0
+
+
+def test_memory_page_domains_search_and_domain_deletion(win, jarvis, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    st = jarvis.store
+    st.add_memory("RSI above 70 is overbought", "knowledge", approved=True)
+    st.add_memory("I prefer dark mode", "preference", approved=True, source_ref="you (chat/voice)")
+    page = win.memory_page
+    win._nav(win.stack.indexOf(page))
+    page.refresh()
+    assert page.table.rowCount() == 2 and "Semantic search off" in page.search_mode.text()
+    page.domain.setCurrentIndex(page.domain.findData("trading"))
+    assert page.table.rowCount() == 1 and page.table.item(0, 2).text() == "Trading research"
+    page.domain.setCurrentIndex(0)
+    page.search.setText("dark mode")
+    qtbot.waitUntil(lambda: page.table.rowCount() == 1, timeout=3000)
+    assert "keyword only" in page.search_mode.text() and "you (chat/voice)" in page.table.item(0, 5).text()
+    page.search.setText("")
+    qtbot.waitUntil(lambda: page.table.rowCount() == 2, timeout=3000)
+
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (a[3][list(a[3]).index(
+        next(x for x in a[3] if x.startswith("Trading research")))], True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    page._delete_domain()
+    assert st.domain_counts()["trading"] == 1                       # declined: nothing deleted
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    page._delete_domain()
+    assert st.domain_counts()["trading"] == 0 and st.domain_counts()["preferences"] == 1
+    assert st.query("SELECT 1 FROM audit_log WHERE action='memory.delete_domain'")
+
+
+def test_research_page_lists_shows_and_deletes_reports(win, jarvis, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    from jarvis.research.engine import get_engine
+
+    eng = get_engine(jarvis.services)
+    f = tmp_path / "report.md"
+    f.write_text("# Research report: csv\n## Summary\nReaders give lists [S1].\n", encoding="utf-8")
+    rid = eng.reports.new("csv.reader vs DictReader", None)
+    eng.reports.update(rid, status="partial", report=f.read_text(encoding="utf-8"), path=str(f),
+                       sources=[{"n": 1, "ref": "https://docs.example/csv"}], flags=["[S1] published 2015-03-01"])
+    page = win.research_page
+    win._nav(win.stack.indexOf(page))
+    assert page.table.rowCount() == 1 and page.table.item(0, 1).text() == "partial"
+    assert page.table.item(0, 3).text() == "1"
+    assert not page.buttons["Delete"].isEnabled()                    # nothing selected yet
+    page.table.selectRow(0)
+    assert "Readers give lists" in page.viewer.toPlainText() and page.buttons["Re-check sources"].isEnabled()
+    page.search.setText("nothing like this")
+    assert page.table.rowCount() == 0
+    page.search.setText("")
+    page.table.selectRow(0)
+    monkeypatch.setattr("send2trash.send2trash", lambda p: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    page._delete()
+    assert eng.reports.get(rid)                                       # declined: kept
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    page._delete()
+    qtbot.waitUntil(lambda: page.table.rowCount() == 0, timeout=3000)
+    assert eng.reports.get(rid) is None
+    assert jarvis.store.query("SELECT 1 FROM audit_log WHERE action='research.delete'")

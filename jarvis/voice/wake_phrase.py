@@ -1,0 +1,33 @@
+"""Find the wake word ("Jarvis", "Hey Jarvis", ...) in a transcript and split off the command after it.
+
+Whisper spells the name a few ways (Jarvis, Jarvis's, Jervis, Javis), so matching is loose. Used to confirm a
+faint wake-word hit and to strip the wake word from "Jarvis, what time is it?" before it goes to the AI.
+"""
+from __future__ import annotations
+
+import re
+
+_NAME = r"(?:jarvis|jarviss|jervis|jarvus|javis|jarv[iy]s|j\.a\.r\.v\.i\.s\.?)(?:'s)?"
+_WAKE = re.compile(r"\b(?:(?:hey|hi|hello|ok|okay|yo|oi)[\s,.!]+)?" + _NAME + r"\b[\s,.!?:;-]*", re.I)
+
+# Things people say to end a voice conversation; JARVIS just goes back to waiting for its name.
+_DISMISS = re.compile(r"^(?:no|nope|nothing|stop|cancel|never ?mind|that'?s (?:all|it)|no,? thanks?(?: you)?|"
+                      r"thanks?(?: you)?(?:,? (?:jarvis|sir))?|ok(?:ay)?,? thanks?|bas|kuch nahi|theek hai|shukriya|"
+                      r"dhanyavaad)[\s.!]*$", re.I)
+
+
+def split_wake(text: str) -> tuple[bool, str]:
+    """(wake word present, the rest after it). Without a wake word the rest is the whole text."""
+    text = (text or "").strip()
+    m = _WAKE.search(text)
+    if not m:
+        return False, text
+    return True, text[m.end():].strip()
+
+
+def is_dismissal(text: str) -> bool:
+    return bool(_DISMISS.match((text or "").strip()))
+
+
+def is_empty_command(text: str) -> bool:
+    return not re.sub(r"[\W_]+", "", text or "")

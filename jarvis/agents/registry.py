@@ -1,0 +1,97 @@
+"""Specialised agent definitions and keyword routing."""
+from __future__ import annotations
+
+import re
+
+from jarvis.agents.base import AgentSpec
+
+FILE_READ = ["list_directory", "search_files", "read_text_file"]
+FILE_WRITE = ["write_text_file", "create_folder", "move_path", "delete_path", "organize_folder", "write_document"]
+DESKTOP = ["open_application", "list_windows", "focus_window", "close_window", "take_screenshot", "get_active_window",
+           "inspect_window", "click_control", "type_text", "press_keys", "mouse_click"]
+BROWSER = ["browser_open", "browser_read", "browser_click", "browser_fill", "browser_screenshot"]
+WEB = ["web_search", "fetch_url"]
+MEMORY = ["search_memory", "propose_memory", "propose_memory_update", "recent_learnings", "list_projects", "update_project", "project_history"]
+PERSONAL = ["add_todo", "list_todos", "complete_todo", "set_reminder", "schedule_daily_briefing", "list_schedules",
+            "cancel_schedule", "daily_briefing", "system_status"]
+MONITOR = ["watch_process", "watch_download", "watch_folder", "list_watchers", "cancel_watcher", "health_check"]
+CODE = ["write_code_file", "run_python", "run_tests", "run_command"]
+SKILLS = ["list_skills", "skill_info", "use_skill", "learn_topic", "check_skill_sources"]
+RESEARCH = ["research_report", "list_reports", "read_report", "check_report_sources"]
+
+AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
+    AgentSpec("orchestrator", "central orchestrator",
+              "general requests; coordinates specialists",
+              "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
+              "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
+              "their reports into one answer. Independent sub-tasks may be delegated one after another.",
+              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH,
+              can_delegate=True),
+    AgentSpec("computer", "computer-control agent",
+              "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
+              "You operate the Windows desktop. Inspect before acting (list_windows, inspect_window, take_screenshot), "
+              "act with UI Automation tools, then verify the new state (screenshot or inspect). Use mouse_click only "
+              "when no structured control exists. For file organisation, preview with dry_run before applying.",
+              DESKTOP + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR),
+    AgentSpec("research", "research agent",
+              "internet research, comparing sources, reading documents, structured reports",
+              "You research topics on the internet. For a quick fact, search and open one or two sources and cite "
+              "the URLs. For anything that needs several sources, comparison or a written report, call "
+              "research_report: it reads the sources, checks every quote and citation, flags outdated material and "
+              "saves the report. Check list_reports first; an existing report may already answer the question.",
+              WEB + BROWSER[:2] + FILE_READ + ["write_document", "search_memory"] + SKILLS[:2] + ["learn_topic"]
+              + RESEARCH),
+    AgentSpec("engineer", "software engineering agent",
+              "write, run, test and debug Python and other code in the sandbox",
+              "You are a senior software engineer. Write code into a sandbox project with write_code_file, run it with "
+              "run_python, write pytest tests and run them with run_tests, and iterate on failures until tests pass. "
+              "Explain problems clearly. Only use run_command when Python tools cannot do the job.",
+              CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3]),
+    AgentSpec("business", "business agent",
+              "business opportunities, e-commerce, marketing campaigns, operational reports",
+              "You are a pragmatic business analyst and marketer. Research markets and competitors with real sources, "
+              "quantify where possible, flag assumptions, and produce actionable plans or reports saved with "
+              "write_document (folder 'business'). Never publish, post or spend money.",
+              WEB + ["write_document", "search_memory", "list_projects", "update_project", "project_history"] + FILE_READ + SKILLS[:3] + RESEARCH),
+    AgentSpec("content", "content creation agent",
+              "YouTube/video topics, scripts, titles, descriptions, thumbnails ideas, publishing packages",
+              "You are a YouTube content strategist and scriptwriter. Research topics and trends, write scripts with "
+              "hooks and timestamps, propose several titles, SEO descriptions, tags and thumbnail concepts, and an "
+              "editing checklist. Save packages with write_document (folder 'content'). Never publish anything.",
+              WEB + ["write_document", "search_memory", "update_project", "project_history", "add_todo"] + FILE_READ),
+    AgentSpec("assistant", "personal assistant agent",
+              "to-dos, reminders, schedules, daily briefings, project progress tracking",
+              "You manage the user's tasks, reminders, projects and daily briefing. Confirm times explicitly.",
+              PERSONAL + MEMORY + MONITOR + SKILLS, complexity="simple"),
+    AgentSpec("memory", "memory agent",
+              "remember preferences, recall project history and stored knowledge",
+              "You manage long-term memory. New memories you create are proposals that the user must approve in the "
+              "Memory panel - say so. Retrieve relevant memories and project history when asked.",
+              MEMORY, complexity="simple"),
+]}
+
+
+def specialists() -> list[AgentSpec]:
+    return [a for n, a in AGENTS.items() if n != "orchestrator"]
+
+
+ROUTES: list[tuple[str, str]] = [
+    ("engineer", r"\b(code|python|debug|bug|function|unit test|pytest|program|compile|refactor|traceback)\b|\b(python|powershell|bash) script\b"),
+    ("content", r"\b(youtube|video|script for|thumbnail|channel|vlog|shorts|title ideas|tiktok|subscribers)\b"),
+    ("business", r"\b(business|e-?commerce|shopify|marketing|campaign|revenue|profit|startup|competitor|pricing|sales)\b"),
+    ("research", r"\b(research|compare|find out|look up|investigate|sources|latest news|what is the best)\b"),
+    ("computer", r"\b(open|launch|close|click|type|window|folder|file|desktop|screenshot|browser|website|organi[sz]e|move|rename|delete)\b"),
+    ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch)\b"),
+    ("memory", r"\b(remember|recall|what do you know about me|my preferences|forget)\b"),
+]
+
+
+def route(text: str) -> str:
+    """Pick a specialist when the request clearly belongs to one domain; else the orchestrator."""
+    scores = {name: len(re.findall(rx, text, re.I)) for name, rx in ROUTES}
+    hits = sorted(((s, n) for n, s in scores.items() if s), reverse=True)
+    if not hits:
+        return "orchestrator"
+    if len(hits) > 1 and hits[1][0] >= 1 and hits[0][0] - hits[1][0] < 2:
+        return "orchestrator"  # spans several domains: let the orchestrator delegate
+    return hits[0][1]

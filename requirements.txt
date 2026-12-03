@@ -1,0 +1,36 @@
+# PROJECT JARVIS - Python 3.11 (64-bit, Windows 11). Install: uv pip install -r requirements.txt
+# Core / UI
+PySide6==6.12.1
+python-dotenv==1.2.4
+psutil==7.2.2
+nvidia-ml-py==13.615.71
+numpy==2.4.6
+pillow==13.0.0
+# AI providers (Ollama is reached over HTTP, no package needed)
+anthropic==2.16.0
+httpx==0.29.0
+# Computer & browser control
+pywinauto==0.6.9
+pywin32==312
+mss==10.2.0
+send2trash==2.2.0
+playwright==1.65.3
+# Research
+ddgs==9.16.1
+beautifulsoup4==4.15.0
+# Learning engine (V2): YouTube captions and PDF text
+youtube-transcript-api==1.2.6
+pypdf==7.2.0
+# Voice (models: python scripts/setup_voice.py)
+sounddevice==0.5.6
+faster-whisper==1.2.1
+ctranslate2==4.9.1
+openwakeword==0.6.0
+onnxruntime==1.32.0
+piper-tts==1.8.0
+# Optional: GPU speech recognition on NVIDIA (CUDA 12 runtime libraries, ~1 GB)
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12>=9,<10
+# Tests
+pytest==9.2.0
+pytest-qt==4.5.0

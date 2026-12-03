@@ -1,0 +1,200 @@
+"""Deterministic command layer: fast, offline handling of common requests.
+
+Each command becomes a recorded, verified task (or an immediate answer). Anything not
+matched here goes to the LLM agents.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Callable
+
+from jarvis.automation.task_engine import Step, Task
+
+if TYPE_CHECKING:
+    from jarvis.core.orchestrator import Orchestrator
+
+
+@dataclass
+class CommandResult:
+    reply: str | None = None    # immediate answer
+    task: Task | None = None    # or a task to run (reply comes when it finishes)
+
+
+Handler = Callable[["Orchestrator", re.Match], CommandResult]
+COMMANDS: list[tuple[re.Pattern, Handler]] = []
+
+
+def command(pattern: str):
+    def deco(fn: Handler) -> Handler:
+        COMMANDS.append((re.compile(pattern, re.I), fn))
+        return fn
+    return deco
+
+
+def match(orch: "Orchestrator", text: str) -> CommandResult | None:
+    t = text.strip().rstrip(".!?")
+    t = re.sub(r"^(hey |ok |okay )?jarvis[,\s]*", "", t, flags=re.I).strip()
+    t = re.sub(r"^(please |can you |could you |would you )", "", t, flags=re.I).strip()
+    # Multi-part requests ("do X, then Y") belong to the AI planner, except emergency commands.
+    compound = bool(re.search(r"\b(then|and also|after that|afterwards)\b|[.;]\s+\w", t, re.I))
+    for rx, fn in COMMANDS:
+        if compound and fn not in (_estop, _cancel):
+            continue
+        m = rx.fullmatch(t)
+        if m:
+            return fn(orch, m)
+    return None
+
+
+def _tool_task(title: str, tool: str, args: dict, agent: str = "computer") -> CommandResult:
+    return CommandResult(task=Task(title, title, agent, steps=[Step(title, tool, args)]))
+
+
+@command(r"(emergency stop|stop everything|abort|halt|stop all tasks)")
+def _estop(orch, m):
+    orch.services.security.emergency_stop("voice/chat")
+    n = orch.services.tasks.cancel_all()
+    return CommandResult(f"Emergency stop engaged. {n} task(s) cancelled. Press Resume when you're ready.")
+
+
+@command(r"(cancel|stop) (all )?(the )?(tasks?|that|it)")
+def _cancel(orch, m):
+    n = orch.services.tasks.cancel_all()
+    return CommandResult(f"Cancelling {n} running task(s)." if n else "Nothing is running.")
+
+
+@command(r"(open|launch|start|run) (the )?(?P<app>[\w .+\-]{2,40}?)( app| application)?")
+def _open(orch, m):
+    app = m.group("app").strip()
+    if re.search(r"\b(and|then|to|with|website|page|file)\b", app, re.I):
+        raise _NoMatch
+    return _tool_task(f"Open {app}", "open_application", {"name": app})
+
+
+@command(r"(take a |take |grab a )?screenshot( please)?")
+def _shot(orch, m):
+    return _tool_task("Take a screenshot", "take_screenshot", {})
+
+
+@command(r"(system status|status report|how is (the|my) (system|computer|pc)( doing)?|diagnostics)")
+def _status(orch, m):
+    return _tool_task("System status", "system_status", {}, "assistant")
+
+
+@command(r"((give me |what'?s )?(my |the )?(daily |morning )?briefing|good morning)")
+def _brief(orch, m):
+    return _tool_task("Daily briefing", "daily_briefing", {}, "assistant")
+
+
+@command(r"remember( that)? (?P<fact>.{3,500})")
+def _remember(orch, m):
+    from jarvis.core import events
+    from jarvis.memory.domains import label
+    from jarvis.security.secrets import SecretInMemory, redact_secrets
+
+    fact = m.group("fact").strip()
+    kind = "preference" if re.search(r"\b(i (like|prefer|love|hate|want|don't)|my favou?rite|call me)\b", fact, re.I) else "fact"
+    try:   # explicit user instruction, so approved straight away
+        mid = orch.services.store.add_memory(fact, kind, source="user", approved=True, source_ref="you (chat/voice)")
+    except SecretInMemory as e:
+        orch.services.audit.record("user", "memory.refused_secret", e.what, "write", "refused",
+                                   {"text": redact_secrets(fact)})
+        return CommandResult(f"I won't store that: it looks like a credential ({e.what}). Passwords, keys, tokens "
+                             "and card or ID numbers never go into my memory. Keep them in a password manager.")
+    orch.services.bus.publish(events.MEMORY_CHANGED)
+    orch.services.audit.record("user", "memory.add", mid, decision="approved", detail=fact)
+    domain = orch.services.store.get_memory(mid)["domain"]
+    return CommandResult(f"Got it. I'll remember that {fact}. (Filed under {label(domain)}.)")
+
+
+@command(r"(?:forget|delete|remove)\s+(?:the\s+)?memory\s+(?P<id>[0-9a-f]{12})")
+def _forget_id(orch, m):
+    return _forget_rows(orch, [orch.services.store.get_memory(m.group("id"))])
+
+
+@command(r"forget(?:\s+(?:that|about|what i said about))?\s+(?P<what>.{3,300})")
+def _forget(orch, m):
+    """User-controlled deletion by description. Deletes only a clear single match; otherwise lists candidates."""
+    from jarvis.core.learning import similar
+    from jarvis.memory.semantic import get_index
+
+    what = m.group("what").strip()
+    if re.fullmatch(r"(it|that|this|everything|all|all memories|my memories)", what, re.I):
+        return CommandResult("Tell me which memory to forget, for example 'forget that I like tea', or delete "
+                             "memories (or a whole domain) on the Memory page.")
+    hits, _ = get_index(orch.services).search(what, approved_only=False, limit=4, include=("memory",), timeout=10)
+    if not hits:
+        return CommandResult(f"I couldn't find a memory about '{what}'. The Memory page lists everything I remember.")
+
+    def strength(h) -> float:
+        return max(h.similarity, similar(h.text, what) + 0.2)
+
+    best = hits[0]
+    second = strength(hits[1]) if len(hits) > 1 else 0.0
+    if strength(best) >= 0.72 and strength(best) - second >= 0.08:
+        return _forget_rows(orch, [orch.services.store.get_memory(best.id)])
+    lines = "\n".join(f"- {h.id}: {h.text[:120]}" for h in hits[:3])
+    return CommandResult(f"I'm not sure which one you mean, so I haven't deleted anything:\n{lines}\n"
+                         "Say 'forget memory <id>' to delete one.")
+
+
+def _forget_rows(orch, rows) -> CommandResult:
+    from jarvis.core import events
+
+    rows = [r for r in rows if r]
+    if not rows:
+        return CommandResult("There's no memory with that id.")
+    for r in rows:
+        orch.services.store.delete_memory(r["id"])
+        orch.services.audit.record("user", "memory.delete", r["id"], "destructive", "user command",
+                                   {"content": r["content"][:200]})
+    orch.services.bus.publish(events.MEMORY_CHANGED)
+    return CommandResult("Forgotten: " + "; ".join(f"'{r['content'][:100]}'" for r in rows))
+
+
+@command(r"remind me (?P<when>in \d+\s*\w+|at [\d:]+\s*(am|pm)?|tomorrow( at)? [\d:]+\s*(am|pm)?) (to |that |about )?(?P<what>.+)")
+def _remind(orch, m):
+    return _tool_task(f"Reminder: {m.group('what')}", "set_reminder", {"text": m.group("what"), "when": m.group("when")}, "assistant")
+
+
+@command(r"remind me (to |that |about )?(?P<what>.+?) (?P<when>in \d+\s*\w+|at [\d:]+\s*(am|pm)?|tomorrow( at)? [\d:]+\s*(am|pm)?)")
+def _remind2(orch, m):
+    return _remind(orch, m)
+
+
+@command(r"add (a )?(todo|to-do|task)( item)?:? (?P<what>.+)")
+def _todo(orch, m):
+    return _tool_task(f"Add to-do: {m.group('what')}", "add_todo", {"title": m.group("what")}, "assistant")
+
+
+@command(r"(list|show|what are) (my )?(todos|to-dos|to do list|todo list)")
+def _todos(orch, m):
+    return _tool_task("List to-dos", "list_todos", {}, "assistant")
+
+
+@command(r"(list|show) (the )?(open )?windows")
+def _windows(orch, m):
+    return _tool_task("List windows", "list_windows", {})
+
+
+@command(r"(what can you do|help|commands)")
+def _help(orch, m):
+    return CommandResult(
+        "I can work offline on: opening apps ('open notepad'), screenshots, system status, daily briefing, "
+        "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, and "
+        "'emergency stop'. With an AI provider connected (Claude API key or a local Ollama model) I can also "
+        "write cited research reports ('research …', 'compare A vs B', with optional links or files), learn skills "
+        "('learn … from <link>'), write and test code, operate apps and the browser, plan business and YouTube "
+        "content, and coordinate specialist agents.")
+
+
+class _NoMatch(Exception):
+    pass
+
+
+def safe_match(orch: "Orchestrator", text: str) -> CommandResult | None:
+    try:
+        return match(orch, text)
+    except _NoMatch:
+        return None

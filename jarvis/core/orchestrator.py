@@ -1,0 +1,297 @@
+"""Central orchestrator: receives every user request (chat or voice) and decides how to handle it.
+
+1. Deterministic commands (offline, instant)       -> core/commands.py
+2. Otherwise route to a specialist or the orchestrator agent, run as a background task
+3. Report the verified outcome back to chat (and voice)
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from typing import TYPE_CHECKING
+
+from jarvis.agents.base import run_agent
+from jarvis.agents.registry import AGENTS, route
+from jarvis.automation.task_engine import COMPLETED, FAILED, UNVERIFIED, Task
+from jarvis.core import commands, events, language
+from jarvis.integrations.llm.base import LLMError
+from jarvis.integrations.llm.router import estimate_complexity
+
+if TYPE_CHECKING:
+    from jarvis.core.services import Services
+
+log = logging.getLogger(__name__)
+
+ALWAYS_COMPLEX = {"engineer", "research", "business", "content"}
+
+
+_INTERNAL = re.compile(r"\s*\[(verification: [^\]]*\]|recovery\][^\n]*|Recovery note:[^\]]*\]|Language:[^\]]*\]|Voice:[^\]]*\])", re.I)
+
+
+VOICE_HINT = ("\n\n[Voice: this was spoken to you and your answer will be read aloud. Answer like a person talking: "
+              "one or two short sentences, no lists, tables, markdown, links or emoji, unless the user asks for detail.]")
+
+
+_FILLER = re.compile(
+    r"\s*(?:(?:how|what) (?:can|may) i (?:assist|help) you(?: with)?(?: today)?|"
+    r"is there anything else(?: i can (?:help|assist) you with)?|"
+    r"(?:let me know|feel free to (?:ask|let me know)) (?:if|whenever) you need (?:any(?:thing| help| assistance))(?: else)?|"
+    r"how (?:can|may) i be of (?:service|assistance)(?: today)?)\s*[?.!]*\s*$", re.I)
+
+
+def strip_internal_tags(text: str) -> str:
+    """Models sometimes echo internal tool annotations; keep them out of user-facing replies."""
+    return _INTERNAL.sub("", text or "").strip()
+
+
+def strip_filler(text: str) -> str:
+    """Drop a trailing help-desk line ("How can I assist you today?") that small local models add by habit.
+    Keeps the reply unchanged if the filler is all there is."""
+    cleaned = _FILLER.sub("", text).rstrip()
+    return cleaned if re.search(r"\w{2,}", cleaned) else text
+
+
+class Orchestrator:
+    def __init__(self, services: "Services"):
+        self.services = services
+        self.conversation_id = services.store.new_conversation()
+        self._lock = threading.Lock()
+        from jarvis.core.learning import Learner
+
+        self.learner = Learner(services)
+
+    # -- output ------------------------------------------------------------
+    def reply(self, text: str, agent: str = "jarvis", speak: bool = True) -> None:
+        text = strip_filler(strip_internal_tags(text))
+        self.services.store.add_message(self.conversation_id, "assistant", text, agent)
+        self.services.bus.publish(events.CHAT_MESSAGE, role="assistant", text=text, agent=agent, speak=speak)
+
+    # -- input -------------------------------------------------------------
+    def handle(self, text: str, source: str = "chat", image_png: bytes | None = None, extra_context: str = "") -> Task | None:
+        text = (text or "").strip()
+        if not text:
+            return None
+        self.services.store.add_message(self.conversation_id, "user", text)
+        self.services.bus.publish(events.CHAT_MESSAGE, role="user", text=text, source=source)
+
+        if self.services.security.stopped:
+            if text.lower().strip(" .!") in ("resume", "jarvis resume", "reset emergency stop", "clear emergency stop"):
+                self.services.security.reset_stop()
+                self.reply("Emergency stop cleared. I'm back online.")
+            else:
+                self.reply("Emergency stop is active. Say 'resume' or press Resume to continue.")
+            return None
+
+        handled = self._learning_command(text, source)
+        if handled is not False:
+            return handled
+        handled = self._research_command(text, source)
+        if handled is not False:
+            return handled
+
+        cmd = commands.safe_match(self, text)
+        if cmd is not None:
+            if cmd.reply:
+                self.reply(cmd.reply)
+                return None
+            if cmd.task:
+                cmd.task.source = source
+                return self.services.tasks.submit(cmd.task, on_done=self._report_plan_task)
+
+        router = self.services.router
+        provider = router.active_provider() if router else None
+        if provider is None and router:
+            router.refresh()
+            provider = router.active_provider()
+        if provider is None:
+            self.reply("I'm running without an AI model right now, so I can only handle built-in commands "
+                       "(say 'help'). Add an Anthropic API key in .env or install an Ollama model to unlock the agents.")
+            return None
+
+        spec = AGENTS[route(text)]
+        complexity = "complex" if spec.name in ALWAYS_COMPLEX else (
+            "simple" if spec.complexity == "simple" else estimate_complexity(text))
+        spec = spec if complexity == spec.complexity else type(spec)(**{**spec.__dict__, "complexity": complexity})
+        history = [{"role": m["role"], "content": m["content"]}
+                   for m in self.services.store.recent_messages(self.conversation_id, 12)[:-1]]
+        task = Task(text[:90], text, spec.name, source=source)
+        self.services.activity("orchestrator", "route", f"→ {spec.name} agent ({complexity}, {router.describe()})", task.id)
+
+        objective = text + language.reply_hint(text) + (VOICE_HINT if source == "voice" else "") + extra_context
+
+        def runner(handle):
+            return self._run_with_failover(spec, objective, handle, history, image_png)
+
+        return self.services.tasks.submit(task, runner, on_done=self._report_agent_task)
+
+    # -- learning commands ------------------------------------------------------
+    def _learning_command(self, text: str, source: str):
+        """'learn/study ...' starts the learning engine; 'approve skill X' is the user's approval.
+        Returns a Task, None (handled with a reply) or False (not a learning command)."""
+        from jarvis.learning.library import SkillLibrary
+
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        m = re.match(r"^(?:please\s+|can you\s+|could you\s+)?(?:approve|disable|enable|re-?verify|re-?test)\s+"
+                     r"(?:the\s+)?skill\s+(.+?)[.!?]?$", t, re.I)
+        if m and source in ("chat", "voice"):   # only the user's own typed or spoken words, never tasks or agents
+            verb = re.search(r"approve|disable|enable|re-?verify|re-?test", t, re.I).group(0).lower()
+            lib = SkillLibrary(self.services.store)
+            s = lib.get(m.group(1)) or next(iter(lib.search(m.group(1), 1, usable_only=False)), None)
+            if not s:
+                self.reply(f"I don't have a skill called '{m.group(1)}'. The Skills page lists them.")
+                return None
+            if verb.startswith("re"):
+                engine = self.services.extras.get("learning_engine")
+                if engine is None:
+                    from jarvis.learning.engine import LearningEngine
+
+                    engine = self.services.extras["learning_engine"] = LearningEngine(self.services)
+                self.reply(f"Re-running the tests of {s['name']} v{s['current_version']} in the sandbox.", "learning")
+                return engine.reverify(s["id"], source)
+            if verb == "approve":
+                ok, msg = lib.approve(s["id"])
+            else:
+                lib.set_enabled(s["id"], verb == "enable")
+                ok, msg = True, f"Skill {s['name']} {verb}d."
+            self.services.audit.record("user", f"skill.{verb}", s["name"], "write", "ok" if ok else "refused", {"msg": msg})
+            self.services.bus.publish(events.MEMORY_CHANGED)
+            self.reply(msg)
+            return None
+        m = re.match(r"^(?:please\s+|can you\s+|could you\s+|i want you to\s+)?(learn|study)\b\s*(.*)$", t, re.I | re.S)
+        if not m:   # an explicit "learn X" always works; learning.enabled only controls background self-learning
+            return False
+        if len(m.group(2).strip()) < 3:
+            self.reply("Tell me what to learn, ideally with a source, for example: 'learn how to parse CSV files "
+                       "from https://docs.python.org/3/library/csv.html' or a YouTube link.")
+            return None
+        engine = self.services.extras.get("learning_engine")
+        if engine is None:
+            from jarvis.learning.engine import LearningEngine
+
+            engine = self.services.extras["learning_engine"] = LearningEngine(self.services)
+        from jarvis.learning.sources import find_sources
+
+        refs = find_sources(t)
+        task = engine.start(t, refs, source=source)
+        where = f"{len(refs)} source(s) you gave me" if refs else "sources I'll find on the web"
+        self.reply(f"Starting to learn that from {where}. I'll read, analyse, build and test it in the sandbox, then "
+                   f"report what I really mastered. Progress is on the Tasks page.", "learning")
+        return task
+
+    # -- research reports ----------------------------------------------------------
+    _RESEARCH = re.compile(
+        r"^(?:please\s+|can you\s+|could you\s+|i want you to\s+)?(?:"
+        r"(?:do\s+(?:some\s+|a\s+)?)?research(?:\s+(?:on|about|into))?|"
+        r"(?:write|make|prepare|create)\s+(?:me\s+)?a\s+(?:research\s+)?report\s+(?:on|about)|"
+        r"(?P<cmp>compare))\s+(?P<q>.+)$", re.I | re.S)
+
+    def _research_command(self, text: str, source: str):
+        """'research X', 'write a report on X', 'compare A vs B' start the research engine.
+        Returns a Task, None (handled with a reply) or False (not a research command)."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        m = self._RESEARCH.match(t)
+        if not m:
+            return False
+        q = m.group("q").strip().rstrip(".!")
+        if m.group("cmp") and not re.search(r"\b(vs\.?|versus|and|with|or|to)\b|,", q, re.I):
+            return False                       # "compare these" etc.: leave it to the agents
+        if len(q) < 4:
+            self.reply("What should I research? For example: 'research the best budget microphones for YouTube', "
+                       "optionally with links or file paths to include.")
+            return None
+        from jarvis.learning.sources import find_sources
+        from jarvis.research.engine import get_engine
+
+        refs = find_sources(q)
+        web = bool(self.services.settings.get("research.web_search", True))
+        if not refs and not web:
+            self.reply("Web search is turned off for research (Settings: research.web_search), so I need sources: "
+                       "add links, PDFs or file paths to the request.")
+            return None
+        for r in refs:                         # the question is the words, not the links
+            q = q.replace(r, " ")
+        q = re.sub(r"\s+(?:using|from|with|in|and)?\s*(?:these|this|the)?\s*(?:sources?|links?|files?)?\s*[:,]?\s*$",
+                   "", re.sub(r"\s+", " ", q)).strip(" ,;:") or q
+        question = q if not m.group("cmp") else f"Compare {q}"
+        task = get_engine(self.services).start(question, refs, source=source)
+        where = (f"the {len(refs)} source(s) you gave me" + (" plus a web search" if web else "")) if refs \
+            else "a web search"
+        self.reply(f"Researching that from {where}. I'll read and compare the sources, check every quote and "
+                   "citation, flag anything outdated and write a report. Progress is on the Tasks page.", "research")
+        return task
+
+    # -- recovery ------------------------------------------------------------
+    def _run_with_failover(self, spec, text, handle, history, image_png):
+        """Run an agent; if its AI provider fails mid-task, continue on the other provider."""
+        router = self.services.router
+        provider = router.active_provider()
+        try:
+            return run_agent(self.services, spec, text, handle, history, image_png=image_png, provider=provider)
+        except LLMError as first:
+            router.refresh()
+            alternatives = [p for name, p in router.providers.items()
+                            if p is not provider and router.status().get(name, (False,))[0]]
+            if not alternatives:
+                raise
+            alt = alternatives[0]
+            self.services.activity("orchestrator", "failover",
+                                   f"{provider.name} failed ({first}); continuing on {alt.name}", handle.task.id)
+            self.services.bus.publish(events.MONITOR_ALERT, level="warning", source="failover",
+                                      text=f"AI provider {provider.name} failed; switched to {alt.name} for this task.")
+            done = [f"- {s.description}: {s.status}" + (f" ({s.verification})" if s.verification else "")
+                    for s in handle.task.steps]
+            resumed = text if not done else (
+                f"{text}\n\n[Recovery note: a previous attempt was interrupted by an AI-provider failure. "
+                f"Steps already executed (do not repeat completed ones):\n" + "\n".join(done) + "]")
+            return run_agent(self.services, spec, resumed, handle, history, image_png=image_png, provider=alt)
+
+    def retry_task(self, task_id: str) -> Task | None:
+        """Re-run a failed/interrupted/unverified task's objective as a new task."""
+        old = self.services.tasks.tasks.get(task_id)
+        if not old or not old.objective:
+            return None
+        self.services.activity("orchestrator", "retry", f"Retrying task: {old.title}", task_id)
+        note = ""
+        if old.steps:
+            note = ("\n\n[Retry of a previous attempt that ended '" + old.status + "'" +
+                    (f": {old.error}" if old.error else "") + ". Check the current state before acting; "
+                    "do not redo steps that already succeeded.]")
+        return self.handle(old.objective, "retry", extra_context=note)
+
+    # -- completion reports --------------------------------------------------
+    def _report_plan_task(self, task: Task) -> None:
+        outputs = [s.output for s in task.steps if s.output]
+        body = "\n".join(outputs) if outputs else task.result
+        self.reply(self._with_status(task, body), task.agent)
+
+    def _report_agent_task(self, task: Task) -> None:
+        self._report(task)
+        self.learner.after_task(task)   # reflect and remember, in the background
+
+    def _report(self, task: Task) -> None:
+        if task.status == FAILED and task.result:
+            # the agent finished and explained what went wrong: show its explanation
+            self.reply(f"{task.result}\n\n(Note: {task.error})", task.agent)
+            return
+        if task.status == FAILED and task.error:
+            msg = task.error
+            if "LLMError" in msg or "API" in msg or "Ollama" in msg:
+                msg = f"I couldn't reach the AI model: {msg.split(': ', 1)[-1]}"
+            self.reply(f"That didn't work. {msg}", task.agent)
+            return
+        self.reply(self._with_status(task, task.result), task.agent)
+
+    @staticmethod
+    def _with_status(task: Task, body: str) -> str:
+        body = (body or "").strip()
+        if task.status == COMPLETED:
+            return body or "Done."
+        if task.status == UNVERIFIED:
+            return f"{body}\n\n(Note: {task.error or 'not every step could be verified'}.)"
+        if task.status == FAILED:
+            return f"That failed: {task.error or body}"
+        return f"Task {task.status}: {task.error or body}"
+
+
+__all__ = ["Orchestrator", "LLMError"]

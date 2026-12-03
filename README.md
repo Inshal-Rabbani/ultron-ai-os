@@ -1,0 +1,144 @@
+# PROJECT JARVIS
+
+A voice-controlled personal AI operating system for Windows 11. JARVIS plans, executes and verifies tasks
+on your PC. It coordinates specialist agents, keeps an approved long-term memory, and routes every action
+through a security gate that has an audit trail and an emergency stop.
+
+## Quick start
+
+```powershell
+cd D:\Jarvis
+.venv\Scripts\python main.py            # desktop app (or double-click run_jarvis.bat)
+.venv\Scripts\python main.py --cli      # text console
+.venv\Scripts\python main.py --check    # environment / provider / voice report
+.venv\Scripts\python -m pytest tests    # test suite
+```
+
+### Installed app (no Python needed)
+
+Build once with `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`. This runs the tests, then
+produces `dist\JARVIS\JARVIS.exe` and `dist\JARVIS-1.0.0-win64.zip`. To install from the unzipped folder, run
+`powershell -ExecutionPolicy Bypass -File install.ps1` (add `-Desktop` for a desktop shortcut). The installer:
+
+* installs per user into `%LOCALAPPDATA%\Programs\JARVIS`, with no administrator rights;
+* adds a Start Menu shortcut;
+* keeps your data (settings, `.env`, memory database, audit log, logs, voice models) in `%LOCALAPPDATA%\JARVIS`,
+  so upgrades preserve it.
+
+Voice models ship inside the package and are copied there on first start. `uninstall.ps1` removes the program and
+keeps your data unless you pass `-RemoveData`. `packaging\jarvis.iss` builds a classic `Setup.exe` if you install
+[Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+`JARVIS.exe --check`, `--selftest` and `--voicetest` (an offline check of TTS, wake word and speech recognition)
+print to the terminal that started them and also write `check.json` / `selftest.json` / `voicetest.json` to the data folder. In the installed app, running code needs a Python
+installation on your PC (`py` or `python`).
+
+### From source
+
+To set up from scratch on Python 3.11:
+
+```powershell
+uv venv --python 3.11 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+.venv\Scripts\python scripts\setup_voice.py     # wake word, Piper voice and Whisper models (~250 MB)
+ollama pull qwen2.5:7b-instruct                 # local AI model (4.7 GB, fits 8 GB VRAM)
+copy .env.example .env                          # optional: add ANTHROPIC_API_KEY for Claude
+```
+
+## AI providers
+
+| Provider | When used | Notes |
+|---|---|---|
+| Claude (Anthropic API) | `ANTHROPIC_API_KEY` set in `.env` | `claude-opus-5-5` for complex work, `claude-haiku-5-5` for simple requests. Server-side refusal fallback is on (`llm.anthropic_server_fallbacks`). **API usage is billed separately; Claude Pro doesn't include API credits.** |
+| Ollama (local) | no API key, or `llm.provider = "ollama"` | Default `qwen2.5:7b-instruct` (tool calling, ~5 GB VRAM). Any installed model is picked if the default is missing. |
+| Offline | neither available | Built-in commands still work (see `help`). |
+
+You choose the provider in **Settings** (`auto` / `anthropic` / `ollama`). The router also sorts requests by
+complexity: research, coding, business and content work always goes to the stronger model.
+
+## What works today
+
+| Area | Status |
+|---|---|
+| Desktop UI (PySide6) | Animated core, waveform, live CPU/RAM/GPU/VRAM, chat, task tree with per-step verification, agents panel, live activity feed, memory viewer (approve/edit/delete), Skills page (skill library and learning sessions), Research page (reports, re-check, delete), permission manager, audit viewer with integrity check, settings, tray icon, approval pop-ups, emergency stop |
+| Orchestrator + 8 agents | Orchestrator (delegates), Computer, Research, Engineer, Business, Content, Personal Assistant, Memory, plus the Security gate. Each agent can only use its own tool set |
+| Task engine | Plan → authorize → execute → verify → retry → report. Dependency-ordered parallel steps, background execution, cancellation, retry with backoff, state persisted in SQLite, tasks found "interrupted" on restart. A task counts as **completed** only if every state-changing step verified |
+| Scheduler | Persistent reminders (`in 10 minutes`, `14:30`, `tomorrow 9:00`), intervals, daily briefing |
+| Memory | SQLite. Memories are sorted into **8 domains**: personal preferences & facts, long-term objectives, project knowledge, learned skills, business, task history, trading research, technical docs. Each item records its **source** (you, an agent, a URL, a task). **Search by meaning**: local embeddings via Ollama (`nomic-embed-text`, ~270 MB on the GPU) combined with keyword search, across memories, skills, task history and research reports. If the model is unavailable it falls back to keyword search and says so. Agents can only *propose* memories or corrections, and nothing is used until you approve it. You can delete one memory or a whole domain (Memory page, or say "forget that …"). **Passwords, API keys, tokens, card and ID numbers are refused**, and are removed from chat history and skills. Also projects + notes, to-dos, conversations, agent activity |
+| Self-learning | JARVIS learns from its own work. After each task that used tools, it saves the steps that worked as a **skill** and reuses them on similar requests. It also reflects and keeps up to two **lessons** (what worked, what failed and the fix), and remembers **facts and preferences you state about yourself** (any language). Relevant skills and lessons are recalled before every task. Safety: learned text is advice only, so approvals and every other rule still apply. Anything learned from a task that read web, file or window content stays *pending* until you approve it. Text about bypassing security, secrets or injections is never stored. The total is capped at 400 items. See Memory → *Learned by JARVIS*; switch it off in Settings |
+| Learning engine (V2) | Say or type **"learn …"** with sources (YouTube links with public captions, web pages, PDFs, local files or a project folder), or none and JARVIS searches the web. It reads everything (long sources in chunks), finds knowledge gaps and researches them, makes a learning plan, then either writes a **code skill** (Python module and tests) and practises it in the sandbox with up to two repairs, or saves an honest **procedure**. Each skill shows the stage it really reached: discovered → understood → implemented → tested → verified → approved. It also records confidence, sources (with checksums), limitations, permissions and version history. Only **you** can approve a skill for real use (Skills page, or say "approve skill …"), and code must pass its tests first. Re-verify, disable, roll back or delete at any time. Changed sources mark a skill for review. robots.txt, paywalls, logins and DRM are respected, and source text is treated as untrusted data. See [docs/V2_ROADMAP.md](docs/V2_ROADMAP.md) |
+| Computer control | Launch apps (Start Menu resolution) and confirm the window appeared; list/focus/close windows; UI Automation inspect/click/type with read-back; keys; coordinate click only as a last resort; screenshots (sent to vision models) |
+| Files | List, name search, read, write with checksum verification and automatic `.bak` on overwrite, move, recycle-bin delete, organize-by-type with dry-run preview |
+| Browser | Playwright drives the installed Microsoft Edge with a separate JARVIS profile: open, read, click, fill (never password or payment fields) |
+| Research engine (V2.6) | Say or type **"research …"**, **"compare A vs B"** or **"write a report on …"**, optionally with links, PDFs, YouTube links or file/folder paths (read first), or use the **Research** page. JARVIS plans searches, reads up to 6 sources (2 per site at most), and extracts facts that each carry a **quote checked against the source text**; facts whose quote isn't there are dropped. It then compares the sources (findings, agreements, conflicts, how-to steps, open questions), **checks every citation** (uncited findings are left out, weakly supported ones are marked), dates every source (page metadata, HTTP headers, file times) and **flags outdated material**: old pages, deprecation wording, old versions. The result is a Markdown report with numbered sources and checksums, saved in `workspace/research` and searchable from memory. "Re-check sources" shows which sources changed or disappeared. robots.txt, logins and paywalls are respected; web text is untrusted data and injection attempts are flagged. Quick lookups still use DuckDuckGo search and page reading |
+| Code | Sandbox projects in `data/sandbox`, isolated Python runs, pytest, PowerShell commands (always approval, with a dangerous-command blocklist) |
+| Monitoring & recovery | Background monitor (5 s tick). Alerts when CPU or RAM stay high for 60 s+, VRAM is nearly full, the GPU runs hot, disk space is low or the battery is low, with a 10-minute cooldown per alert. Also flags AI-provider changes and outages, and tasks with no progress for 5 min. Restarts the scheduler if its thread dies. Crash hooks log any uncaught error from any thread and show an alert. Watchers notify you when a process exits, a download finishes (ignores `.crdownload`/`.part` files) or new files land in a folder. **Monitor** page shows health checks, watchers and alert history |
+| Agent recovery | AI-provider errors that are temporary are retried with backoff. Failed tool calls come back with a targeted recovery hint (e.g. "call list_windows"). Repeating an identical failing call is flagged, and after several failures in a row the agent is told to stop and report. If the AI provider fails mid-task, the task continues on the other provider, with a summary of the steps already done so they aren't repeated. **Retry selected** on the Tasks page re-runs failed or interrupted tasks |
+| Security review | Audited 2026-12-03 ([SECURITY.md](SECURITY.md)): 8 findings fixed with regression tests (obfuscated and encoded commands, secret-file coverage, agents changing JARVIS's own files, untrusted file and window content, SSRF/redirects, dangerous URI schemes and scripts, process limits). Dependency scan clean |
+| Tests | 278 automated tests (security, memory domains and semantic search, research engine, files, tasks, agents, providers, monitoring, voice, learning engine, off-screen GUI tests: approval dialog, emergency stop, Skills and Research pages). About 70% line coverage; the uncovered code is mostly live mic, screen and browser paths, which are deliberately not exercised against your real apps |
+| Packaging | PyInstaller one-folder `JARVIS.exe` with bundled voice models, per-user installer and uninstaller scripts, zip, optional Inno Setup script. Never requests administrator rights |
+| Look & personality | Holographic HUD: arc-reactor core with power-up animation, circular system gauges, hex-grid backdrop, boot log. JARVIS talks like a witty companion, addresses you as you choose (Settings → "JARVIS calls you"), and replies in your language and script: English, Hindi (Devanagari), Hinglish in Roman letters, or Urdu. It never invents facts such as weather |
+| Clap to open | Clap twice (then stay quiet for a moment) and JARVIS comes to the front and greets you. Typing, talking and other sounds right before or after the claps don't count, so keyboard clicks don't trigger it. Closing the window keeps JARVIS in the tray; quit from the tray menu. Optional **Start with Windows** (Settings) starts it hidden in the tray. The microphone is analysed in memory only. Sensitivity is adjustable. Only one copy runs at a time; launching it again brings the running one up |
+| Voice | Hands-free and on by default: just say **"Jarvis"** (or "Hey Jarvis"). JARVIS answers "Yes, sir?" and listens, or say it in one go ("Jarvis, what time is it?"). After each answer it keeps listening for a few seconds, so you can carry on talking without the wake word; "thank you" or "that's all" ends the conversation. Every reply is spoken (Settings → Spoken replies), and answers to spoken questions are kept to one or two sentences. Saying "Jarvis" while it talks interrupts it. Wake word: openWakeWord, with faint hits confirmed by the transcript; STT: faster-whisper (English); voice: Piper (SAPI fallback). Push-to-talk (hold **F9**) still works |
+
+## Security model
+
+* **Risk levels** for every tool call: read, write, input, execute, destructive, external, financial.
+* **Default policy:** read and write are allowed (writes without approval only inside `data/workspace`
+  and the sandbox). Input, execute, destructive and external actions require approval. Financial actions are always denied.
+  Destructive and external actions can't be set below *ask*.
+* **Never allowed, even with approval:** changes to Defender, the firewall, boot config or UAC; deleting shadow
+  copies; formatting disks; download-and-execute; credential dumping; writing to `C:\Windows`,
+  `Program Files` or `ProgramData`; reading or modifying `.env`, key or credential files; entering passwords or payment data.
+* Secrets live only in `.env`. They are stripped from the environment of child processes and redacted in approval prompts and the audit log.
+* Credentials never enter memory: the memory store refuses passwords, API keys, tokens, private keys, card numbers and Aadhaar/PAN numbers, and chat history and skills are redacted.
+* **Audit log:** each entry is hash-chained to the previous one. *Audit log → Verify integrity* detects tampering.
+* **Emergency stop:** the UI button, `Ctrl+Shift+Esc` inside the app, the global hotkey `Ctrl+Alt+Shift+X`,
+  the tray menu, or saying/typing "emergency stop". It halts tools mid-run and cancels all tasks. Say "resume" to continue.
+* **Anomaly monitor:** flags bursts of execute/destructive actions and unusually high tool-call rates.
+
+* **Self-protection:** agents can't modify JARVIS's own program, settings, permission policy, database, logs or `.env`.
+* **Network:** research and browser tools refuse local and private network addresses, checked on every redirect.
+* **Process limits:** code and commands run in a Windows Job Object (2 GB memory cap, 32 processes). The whole
+  process tree is killed on timeout or emergency stop.
+
+Limits to know about: code runs as a separate restricted process, not in a VM, so the approval prompt is the
+main protection against harmful code. The browser uses a separate profile with no saved logins.
+For the full review, including residual risks, see [SECURITY.md](SECURITY.md).
+
+## Layout
+
+```
+main.py                 entry point (GUI / --cli / --check / --selftest)
+jarvis/app.py           service wiring
+jarvis/core/            config, events, tools framework, orchestrator, commands, system info
+jarvis/agents/          agent loop (plan/act/verify, delegation) + agent registry and routing
+jarvis/automation/      task engine, scheduler, assistant tools
+jarvis/computer/        files, windows/apps, screen + UI Automation, shell/sandbox
+jarvis/browser/         web search/fetch, Playwright browser
+jarvis/memory/          SQLite store + memory tools
+jarvis/learning/        V2 learning engine: sources, pipeline, skill library, sandbox test runner
+jarvis/security/        permissions/approvals/emergency stop, guard rules, audit log
+jarvis/integrations/llm Anthropic, Ollama, model router
+jarvis/voice/           wake word + recording service, STT, TTS
+jarvis/interface/       PySide6 UI
+config/ data/ logs/     settings, database/models/workspace, logs (git-ignored)
+tests/                  pytest suite (dev tools: requirements-dev.txt)
+docs/V2_ROADMAP.md      V2 audit, milestones and status
+packaging/              PyInstaller spec, build/install/uninstall scripts, Inno Setup script
+SECURITY.md             security review, fixes and residual risks
+```
+
+## Roadmap
+
+1. ✅ Foundation & environment
+2. ✅ Desktop application
+3. ✅ Voice (wake word, STT, TTS, push-to-talk). Next: tune the wake threshold on your microphone and add a custom voice choice in the UI
+4. ✅ AI providers (Claude + Ollama, complexity routing)
+5. ✅ Persistent memory
+6. ✅ Computer and browser automation. Next: richer vision-guided UI recovery
+7. ✅ Agents & orchestration. Next: parallel delegation of independent sub-tasks
+8. ✅ Background tasks & scheduling. Next: recurring agent tasks ("every Monday research…")
+9. ✅ Monitoring & recovery (health monitor, watchers, self-healing, crash hooks, agent recovery, provider failover, task retry)
+10. ✅ Security review, more tests, Windows packaging (PyInstaller + installer)
+11. ◻ Mobile remote access (later milestone; needs an authenticated, encrypted channel designed with the same approval model)
