@@ -169,7 +169,7 @@ class Jarvis:
         idx.sync_in_background()
         timer: list[threading.Timer | None] = [None]
 
-        def changed(**_):
+        def changed(self, **_):
             if timer[0] is not None:
                 timer[0].cancel()
             timer[0] = threading.Timer(3.0, idx.sync_in_background)
