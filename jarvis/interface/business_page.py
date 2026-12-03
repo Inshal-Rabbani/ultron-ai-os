@@ -268,6 +268,9 @@ class BusinessPage(QWidget):
         ay.setLabelsColor(QColor(theme.TEXT))
         ay.setLabelFormat("%.0f")
         ay.setMin(0)
+        for a in (ax, ay):
+            a.setGridLineColor(QColor(theme.BORDER))
+            a.setLinePenColor(QColor(theme.BORDER))
         self.chart.addAxis(ax, Qt.AlignBottom)
         self.chart.addAxis(ay, Qt.AlignLeft)
         series.attachAxis(ax)
