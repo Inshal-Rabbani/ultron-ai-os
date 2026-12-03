@@ -409,3 +409,18 @@ def test_engine_reports_a_missing_repository(jarvis, tmp_path, monkeypatch):
     assert "no JARVIS source repository" in eng.status()["error"]
     t = wait(jarvis, eng.start_check())
     assert t.status == COMPLETED and eng.latest_report()["metrics"]["repo"].startswith("no JARVIS")
+
+
+def test_packaged_app_finds_the_repo_from_the_build_marker(tmp_path, monkeypatch):
+    from jarvis.selfimprove import repo as repo_mod
+
+    src = tmp_path / "src"
+    (src / ".git").mkdir(parents=True)
+    (src / "jarvis").mkdir()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "source_dir.txt").write_bytes(b"\xef\xbb\xbf" + str(src).encode())       # PowerShell 5.1 writes a BOM
+    monkeypatch.setattr(repo_mod, "FROZEN", True)
+    monkeypatch.setattr(repo_mod, "ROOT", app)
+    assert repo_mod.find_repo() == src.resolve()
+    assert repo_mod.find_repo(str(tmp_path / "nowhere")) == src.resolve()

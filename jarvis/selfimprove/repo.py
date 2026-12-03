@@ -34,7 +34,7 @@ def find_repo(setting: str = "") -> Path | None:
     else:
         marker = ROOT / "source_dir.txt"
         if marker.exists():
-            candidates.append(Path(marker.read_text(encoding="utf-8").strip()))
+            candidates.append(Path(marker.read_text(encoding="utf-8-sig").strip()))   # tolerate a BOM
     for c in candidates:
         if (c / ".git").exists() and (c / "jarvis").is_dir():
             return c.resolve()

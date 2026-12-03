@@ -19,7 +19,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 Copy-Item packaging\install.ps1, packaging\uninstall.ps1 dist\JARVIS\ -Force
 Copy-Item README.md, SECURITY.md dist\JARVIS\ -Force -ErrorAction SilentlyContinue
 # The installed app's self-improvement engine works on this source checkout (V2.7).
-Set-Content -Path dist\JARVIS\source_dir.txt -Value $root -Encoding utf8
+[IO.File]::WriteAllText((Join-Path $root "dist\JARVIS\source_dir.txt"), $root)   # no BOM
 
 Write-Host "[4/4] Zip"
 $version = (Select-String -Path jarvis\__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
