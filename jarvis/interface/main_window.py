@@ -20,7 +20,7 @@ from jarvis.interface.bridge import QtBridge
 from jarvis.interface.hotkey import GlobalHotkey
 from jarvis.automation.task_engine import FINAL
 from jarvis.interface.pages import (AgentsPage, AuditPage, ChatPage, MemoryPage, MonitorPage, PermissionsPage,
-                                    ResearchPage, SettingsPage, SkillsPage, TasksPage, ts)
+                                    ImprovementsPage, ResearchPage, SettingsPage, SkillsPage, TasksPage, ts)
 from jarvis.interface.widgets import CoreOrb, HudBackground, HudFrame, StatusPanel, Waveform
 
 log = logging.getLogger(__name__)
@@ -181,6 +181,8 @@ class MainWindow(QMainWindow):
         self.memory_page = MemoryPage(self.s)
         self.skills_page = SkillsPage(self.s)
         self.research_page = ResearchPage(self.s)
+        self.improve_page = ImprovementsPage(self.s)
+        self.improve_page.quit_requested.connect(self._quit)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
         self.monitor_page = MonitorPage(self.s)
@@ -189,6 +191,7 @@ class MainWindow(QMainWindow):
         for name, page in [("💬  Chat", self.chat), ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
+                           ("🛠  Improvements", self.improve_page),
                            ("📡  Monitor", self.monitor_page),
                            ("🛡  Permissions", self.perm_page),
                            ("📜  Audit log", self.audit_page), ("🔧  Settings", self.settings_page)]:
@@ -358,6 +361,8 @@ class MainWindow(QMainWindow):
             self.skills_page.refresh()
         elif page is self.research_page:
             self.research_page.refresh()
+        elif page is self.improve_page:
+            self.improve_page.refresh()
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)
@@ -492,6 +497,8 @@ class MainWindow(QMainWindow):
                 self.skills_page.refresh()
             if d["task"].get("agent") == "research":
                 self.research_page.refresh()
+            if d["task"].get("agent") == "selfimprove" and d["task"].get("status") in FINAL                     and self.improve_page.isVisible():
+                self.improve_page.refresh()
         elif topic == events.APPROVAL_REQUEST:
             req = d["request"]
             dlg = ApprovalDialog(req, self._decide, self)
@@ -533,6 +540,8 @@ class MainWindow(QMainWindow):
             self.memory_page.refresh()
             self.skills_page.refresh()
             self.research_page.refresh()
+            if self.improve_page.isVisible():
+                self.improve_page.refresh()
         elif topic == events.PROVIDER_STATUS:
             self.provider_label.setText("AI core: " + self.s.router.describe())
         elif topic == events.VOICE_STATE:

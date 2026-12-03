@@ -18,6 +18,7 @@ MONITOR = ["watch_process", "watch_download", "watch_folder", "list_watchers", "
 CODE = ["write_code_file", "run_python", "run_tests", "run_command"]
 SKILLS = ["list_skills", "skill_info", "use_skill", "learn_topic", "check_skill_sources"]
 RESEARCH = ["research_report", "list_reports", "read_report", "check_report_sources"]
+SELFIMPROVE = ["self_health_report", "list_improvements", "propose_improvement"]   # no deploy tool, by design
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("orchestrator", "central orchestrator",
@@ -25,7 +26,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH,
+              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE,
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
@@ -46,7 +47,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are a senior software engineer. Write code into a sandbox project with write_code_file, run it with "
               "run_python, write pytest tests and run them with run_tests, and iterate on failures until tests pass. "
               "Explain problems clearly. Only use run_command when Python tools cannot do the job.",
-              CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3]),
+              CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3] + SELFIMPROVE),
     AgentSpec("business", "business agent",
               "business opportunities, e-commerce, marketing campaigns, operational reports",
               "You are a pragmatic business analyst and marketer. Research markets and competitors with real sources, "

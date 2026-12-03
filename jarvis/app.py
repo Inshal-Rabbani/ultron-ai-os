@@ -24,6 +24,7 @@ from jarvis.core.tools import ToolRegistry
 from jarvis.integrations.llm.router import ModelRouter
 from jarvis.learning import tools as learning_tools
 from jarvis.research import tools as research_tools
+from jarvis.selfimprove import tools as selfimprove_tools
 from jarvis.memory import tools as memory_tools
 from jarvis.memory.store import Store
 from jarvis.security.audit import AuditLog
@@ -45,6 +46,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     automation_tools.register_monitor_tools(reg)
     learning_tools.register(reg)
     research_tools.register(reg)
+    selfimprove_tools.register(reg)
     return reg
 
 
@@ -121,6 +123,16 @@ class Jarvis:
         sched.register_action("reminder", reminder)
         sched.register_action("briefing", briefing)
 
+        def self_check(payload: dict) -> None:   # read-only health check; never changes code
+            from jarvis.selfimprove.engine import get_engine
+
+            try:
+                get_engine(self.services).start_check(full=bool(payload.get("full")), source="schedule")
+            except Exception:
+                log.exception("scheduled self check failed")
+
+        sched.register_action("self_check", self_check)
+
     def start(self) -> None:
         self.audit.record("system", "startup")
         self.services.scheduler.start()
@@ -135,6 +147,16 @@ class Jarvis:
         except Exception:
             log.exception("provider refresh failed")
         self._start_memory_index()
+        self._schedule_self_check()
+
+    def _schedule_self_check(self) -> None:
+        sched = self.services.scheduler
+        mine = [r for r in sched.list() if r["action"] == "self_check"]
+        if self.settings.get("selfimprove.auto_check", True) and not mine:
+            sched.every(24 * 3600, "self_check", {"full": False})
+        elif not self.settings.get("selfimprove.auto_check", True):
+            for r in mine:
+                sched.cancel(r["id"])
 
     def _start_memory_index(self) -> None:
         """Embed new/changed memories in the background (debounced on MEMORY_CHANGED) and warn once about any

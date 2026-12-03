@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 10 == len(win.nav_buttons)
+    assert win.stack.count() == 11 == len(win.nav_buttons)
     for i in range(win.stack.count()):
         win._nav(i)
         qtbot.wait(30)
@@ -283,3 +283,38 @@ def test_research_page_lists_shows_and_deletes_reports(win, jarvis, qtbot, monke
     qtbot.waitUntil(lambda: page.table.rowCount() == 0, timeout=3000)
     assert eng.reports.get(rid) is None
     assert jarvis.store.query("SELECT 1 FROM audit_log WHERE action='research.delete'")
+
+
+def test_improvements_page_shows_issues_and_needs_confirmation_to_deploy(win, jarvis, qtbot, monkeypatch, tmp_path):
+    import json as _json
+    import time as _time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from jarvis.selfimprove.engine import get_engine
+
+    eng = get_engine(jarvis.services)
+    issue = {"id": "abcd1234", "kind": "code", "severity": "low", "title": "Unused import 'os' in jarvis/x.py",
+             "detail": "", "file": "jarvis/x.py", "line": 1, "count": 1, "fixable": True, "suggestion": "Remove it."}
+    jarvis.store.execute("INSERT INTO health_reports VALUES (?,?,?,?,?,?)",
+                         ("r1", "quick", "1 issue(s)", _json.dumps([issue]), "{}", _time.time()))
+    jarvis.store.execute("INSERT INTO improvements(id, title, status, branch, diff, tests_after, created, updated) "
+                         "VALUES (?,?,?,?,?,?,?,?)", ("feed0001", "Remove unused import", "ready", "improve/feed0001",
+                                                      "-import os\n", _json.dumps({"summary": "3 passed"}),
+                                                      _time.time(), _time.time()))
+    page = win.improve_page
+    win._nav(win.stack.indexOf(page))
+    assert page.issues.rowCount() == 1 and page.props.rowCount() == 1
+    assert "1 issue(s)" in page.report_label.text()
+    page.props.selectRow(0)
+    assert page.buttons["Approve && deploy"].isEnabled() and not page.buttons["Roll back"].isEnabled()
+    assert "-import os" in page.prop_view.toPlainText()
+    started = []
+    monkeypatch.setattr(eng, "start_deploy", lambda pid, approved_by, source: started.append((pid, approved_by)))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    page._deploy()
+    assert started == []                                               # declined: nothing happens
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    page._deploy()
+    assert started == [("feed0001", "user")]
+    assert not page.buttons["Build update"].isEnabled()               # running from source: no app update

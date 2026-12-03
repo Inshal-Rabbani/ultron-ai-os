@@ -42,6 +42,9 @@ DEFAULTS: dict[str, Any] = {
     # V2.6 research engine ("research X", "compare A vs B"): see jarvis/research/engine.py.
     # stale_days: pages older than this are flagged as possibly outdated.
     "research": {"max_sources": 6, "stale_days": 730, "chunks_per_source": 2, "web_search": True},
+    # V2.7 self-improvement: repo = JARVIS source checkout (auto-detected); auto_check = daily quick self check
+    # (read-only). Code changes are only developed when asked, and only deployed with your approval.
+    "selfimprove": {"repo": "", "auto_check": True, "check_online": True, "max_repairs": 1},
     # Self-learning: skills (steps that worked), lessons (reflection after each task) and facts you state.
     # Learned text is advice only; approvals still apply. See jarvis/core/learning.py.
     "learning": {"enabled": True, "reflect": True,

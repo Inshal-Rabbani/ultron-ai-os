@@ -1,5 +1,5 @@
 # Build the Windows package:  powershell -ExecutionPolicy Bypass -File packaging\build.ps1
-# Produces dist\JARVIS\ (one-folder app) and dist\JARVIS-1.0.0-win64.zip.
+# Produces dist\JARVIS\ (one-folder app) and dist\JARVIS-<version>-win64.zip.
 # Run the tests first; the build stops if they fail.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,9 +18,13 @@ Write-Host "[3/4] PyInstaller"
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
 Copy-Item packaging\install.ps1, packaging\uninstall.ps1 dist\JARVIS\ -Force
 Copy-Item README.md, SECURITY.md dist\JARVIS\ -Force -ErrorAction SilentlyContinue
+# The installed app's self-improvement engine works on this source checkout (V2.7).
+Set-Content -Path dist\JARVIS\source_dir.txt -Value $root -Encoding utf8
 
 Write-Host "[4/4] Zip"
-$zip = "dist\JARVIS-1.0.0-win64.zip"
+$version = (Select-String -Path jarvis\__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
+Get-ChildItem dist -Filter "JARVIS-*-win64.zip" | Remove-Item -Force
+$zip = "dist\JARVIS-$version-win64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path dist\JARVIS -DestinationPath $zip -CompressionLevel Optimal
 Write-Host "Done: dist\JARVIS\JARVIS.exe and $zip"

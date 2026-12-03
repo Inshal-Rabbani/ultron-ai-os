@@ -1,3 +1,3 @@
 """PROJECT JARVIS - personal AI operating system for Windows."""
 
-__version__ = "1.0.0"
+__version__ = "2.7.0"

@@ -89,6 +89,9 @@ class Orchestrator:
         handled = self._research_command(text, source)
         if handled is not False:
             return handled
+        handled = self._improve_command(text, source)
+        if handled is not False:
+            return handled
 
         cmd = commands.safe_match(self, text)
         if cmd is not None:
@@ -220,6 +223,65 @@ class Orchestrator:
         self.reply(f"Researching that from {where}. I'll read and compare the sources, check every quote and "
                    "citation, flag anything outdated and write a report. Progress is on the Tasks page.", "research")
         return task
+
+    # -- self-improvement (V2.7) ------------------------------------------------
+    _CHECK = re.compile(r"^(?:please\s+|can you\s+)?(?:run\s+(?:a\s+)?|do\s+(?:a\s+)?)?(?P<full>full\s+)?(?:"
+                        r"self[- ]?check|health[- ]?check|self[- ]?diagnos\w*|diagnose\s+yourself|check\s+yourself|"
+                        r"check\s+your\s+(?:own\s+)?(?:health|code)|improve\s+yourself)(?:\s+(?P<full2>fully|in full))?"
+                        r"[.!?]?$", re.I)
+    _FIX = re.compile(r"^(?:please\s+)?(?:(?:propose|develop|make|write)\s+(?:a\s+)?(?:fix|change)\s+for|fix)\s+"
+                      r"issue\s+(?P<id>[0-9a-f]{6,8})(?:\s*[:,-]\s*(?P<extra>.+))?$", re.I | re.S)
+    _IMPROVE = re.compile(r"^(?:please\s+)?improve\s+(?:yourself|your\s+(?:own\s+)?code)\s*(?:[:,-]|to|so\s+that)\s*"
+                          r"(?P<req>.{6,})$", re.I | re.S)
+    _DECIDE = re.compile(r"^(?:please\s+)?(?P<verb>deploy|approve|reject|roll\s*back|undo)\s+(?:the\s+)?"
+                         r"improvement\s+(?P<id>[0-9a-f]{4,8})[.!?]?$", re.I)
+
+    def _improve_command(self, text: str, source: str):
+        """Self check, proposals, and the user's deploy/reject/rollback decisions.
+        Returns a Task, None (handled with a reply) or False (not a self-improvement command)."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        m_check, m_fix, m_imp, m_dec = (rx.match(t) for rx in (self._CHECK, self._FIX, self._IMPROVE, self._DECIDE))
+        if not (m_check or m_fix or m_imp or m_dec):
+            return False
+        from jarvis.selfimprove.engine import get_engine
+        from jarvis.selfimprove.repo import RepoError
+
+        eng = get_engine(self.services)
+        try:
+            if m_check:
+                full = bool(m_check.group("full") or m_check.group("full2"))
+                task = eng.start_check(full=full, source=source)
+                self.reply("Running a " + ("full self check, including the whole test suite and online dependency "
+                                           "checks" if full else "quick self check") + ". Results on the "
+                           "Improvements page.", "selfimprove")
+                return task
+            if m_fix or m_imp:
+                task = eng.start_proposal((m_fix.group("extra") or "") if m_fix else m_imp.group("req"),
+                                          m_fix.group("id") if m_fix else "", source=source)
+                self.reply("Developing that on a separate branch: baseline tests, the change, a policy check and the "
+                           "full test suite. Nothing is deployed until you approve it.", "selfimprove")
+                return task
+            verb = m_dec.group("verb").lower().replace(" ", "")
+            if source not in ("chat", "voice"):    # decisions come only from the user's own words
+                self.reply("Only you can deploy, reject or roll back an improvement.")
+                return None
+            pid = m_dec.group("id")
+            if verb in ("deploy", "approve"):
+                task = eng.start_deploy(pid, approved_by="user", source=source)
+                self.reply(f"Deploying improvement {pid}: backup tag, merge, full tests on the merged code (it is "
+                           "undone automatically if anything new fails).", "selfimprove")
+                return task
+            if verb == "reject":
+                ok = eng.reject(pid)
+                self.reply(f"Improvement {pid} rejected and its branch deleted." if ok
+                           else f"Improvement {pid} can't be rejected (unknown, or already deployed).")
+                return None
+            task = eng.start_rollback(pid, approved_by="user", source=source)
+            self.reply(f"Rolling back improvement {pid} (git revert; nothing is deleted from history).", "selfimprove")
+            return task
+        except (ValueError, PermissionError, RepoError, RuntimeError) as e:
+            self.reply(f"Can't do that: {e}")
+            return None
 
     # -- recovery ------------------------------------------------------------
     def _run_with_failover(self, spec, text, handle, history, image_png):

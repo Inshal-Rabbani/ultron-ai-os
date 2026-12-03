@@ -1,4 +1,4 @@
-"""Main-window pages: Chat, Tasks, Agents, Memory, Skills, Research, Permissions, Audit, Settings."""
+"""Main-window pages: Chat, Tasks, Agents, Memory, Skills, Research, Improvements, Permissions, Audit, Settings."""
 from __future__ import annotations
 
 import datetime as dt
@@ -1272,3 +1272,293 @@ class ResearchPage(QWidget):
             self.s.audit.record("user", "research.delete", r["id"], "write", "ok" if ok else "failed",
                                 {"question": r["question"], "path": r["path"]})
             self.s.bus.publish(events.MEMORY_CHANGED)
+
+
+class ImprovementsPage(QWidget):
+    """Self-improvement (V2.7): health checks, proposals developed and tested on branches, the user's deploy /
+    reject / rollback decisions, versions, backups and app updates."""
+
+    quit_requested = Signal()
+    SEV = {"high": "#ff4d6d", "medium": "#ffb020", "low": "#6aa3b8"}
+    STATUS = {"ready": "#38f2b0", "deployed": "#8ff0ff", "developing": "#22d3ff", "deploying": "#22d3ff",
+              "failed": "#ff4d6d", "refused": "#ff4d6d", "reverted": "#ffb020", "rolled_back": "#ffb020",
+              "rejected": "#6aa3b8"}
+
+    def __init__(self, services):
+        super().__init__()
+        self.s = services
+        from jarvis.selfimprove.engine import get_engine
+
+        self.engine = get_engine(services)
+        lay = QVBoxLayout(self)
+        lay.addWidget(page_title(
+            "Improvements", "JARVIS checks its own health and can develop fixes on a separate git branch, tested "
+                            "against the full test suite. Nothing is deployed without your approval, and security "
+                            "and permission code can never be changed by JARVIS itself."))
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("muted")
+        self.status_label.setWordWrap(True)
+        lay.addWidget(self.status_label)
+        tabs = QTabWidget()
+        lay.addWidget(tabs, 1)
+
+        # health
+        hw = QWidget()
+        hl = QVBoxLayout(hw)
+        row = QHBoxLayout()
+        self.buttons: dict[str, QPushButton] = {}
+
+        def btn(label, fn, into):
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            into.addWidget(b)
+            self.buttons[label] = b
+            return b
+        btn("Quick check", lambda: self._check(False), row)
+        btn("Full check (tests + online)", lambda: self._check(True), row)
+        btn("Propose a fix", self._propose_fix, row)
+        btn("Suggest an improvement…", self._propose_free, row)
+        row.addStretch()
+        hl.addLayout(row)
+        self.report_label = QLabel("")
+        self.report_label.setWordWrap(True)
+        hl.addWidget(self.report_label)
+        self.issues = self._table(["Id", "Severity", "Kind", "Problem", "Fixable"])
+        self.issues.itemSelectionChanged.connect(self._show_issue)
+        hl.addWidget(self.issues, 3)
+        self.issue_view = QTextBrowser()
+        self.issue_view.setObjectName("panel")
+        hl.addWidget(self.issue_view, 2)
+        tabs.addTab(hw, "Health")
+
+        # proposals
+        pw = QWidget()
+        pl = QVBoxLayout(pw)
+        self.props = self._table(["Id", "Status", "Change", "Tests", "Created"])
+        self.props.itemSelectionChanged.connect(self._show_prop)
+        pl.addWidget(self.props, 2)
+        self.prop_view = QTextBrowser()
+        self.prop_view.setObjectName("panel")
+        pl.addWidget(self.prop_view, 4)
+        prow = QHBoxLayout()
+        btn("Approve && deploy", self._deploy, prow)
+        btn("Reject", self._reject, prow)
+        btn("Roll back", self._rollback, prow)
+        prow.addStretch()
+        pl.addLayout(prow)
+        tabs.addTab(pw, "Proposals")
+
+        # versions
+        vw = QWidget()
+        vl = QVBoxLayout(vw)
+        self.history = QTextBrowser()
+        self.history.setObjectName("panel")
+        vl.addWidget(self.history, 1)
+        vrow = QHBoxLayout()
+        btn("Build update", self._build, vrow)
+        btn("Install update && restart", self._install, vrow)
+        vrow.addStretch()
+        vl.addLayout(vrow)
+        tabs.addTab(vw, "Versions")
+        self._issues: list[dict] = []
+        self._props: list[dict] = []
+        self._status: dict = {}
+        self.refresh()
+
+    @staticmethod
+    def _table(headers: list[str]) -> QTableWidget:
+        t = QTableWidget(0, len(headers))
+        t.setHorizontalHeaderLabels(headers)
+        t.horizontalHeader().setSectionResizeMode(len(headers) - 2 if headers[-1] == "Fixable" else 2,
+                                                  QHeaderView.Stretch)
+        t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        t.verticalHeader().setVisible(False)
+        return t
+
+    # -- data ---------------------------------------------------------------------------------
+    def refresh(self):
+        st = self._status = self.engine.status()
+        if "error" in st:
+            self.status_label.setText(f"Source repository: {st['error']}")
+        else:
+            dirty = f" · {len(st['dirty'])} uncommitted file(s)" if st["dirty"] else ""
+            self.status_label.setText(f"Source: {st['repo']} · version {st['version']} on {st['branch']}{dirty} · "
+                                      f"{len(st['backups'])} backup tag(s)")
+        rep = self.engine.latest_report()
+        sel_issue = self._sel(self.issues, self._issues)
+        self._issues = rep["issues"] if rep else []
+        self.report_label.setText(
+            f"Last check ({rep['mode']}, {ts(rep['created'])}): {rep['summary']}" if rep
+            else "No self check yet. Press 'Quick check' (a few seconds) or 'Full check' (runs all tests).")
+        self.issues.setRowCount(len(self._issues))
+        for i, x in enumerate(self._issues):
+            for j, v in enumerate([x["id"], x["severity"], x["kind"], x["title"], "yes" if x["fixable"] else ""]):
+                it = QTableWidgetItem(v)
+                if j == 1:
+                    it.setForeground(QColor(self.SEV.get(x["severity"], theme.TEXT)))
+                self.issues.setItem(i, j, it)
+            if sel_issue and x["id"] == sel_issue["id"]:
+                self.issues.selectRow(i)
+        sel_prop = self._sel(self.props, self._props)
+        self._props = self.engine.list()
+        self.props.setRowCount(len(self._props))
+        for i, p in enumerate(self._props):
+            tests = (p["tests_after"] or {}).get("summary") or (p["tests_before"] or {}).get("summary", "")
+            for j, v in enumerate([p["id"], p["status"], p["title"], tests, ts(p["created"])]):
+                it = QTableWidgetItem(v)
+                if j == 1:
+                    it.setForeground(QColor(self.STATUS.get(p["status"], theme.TEXT)))
+                self.props.setItem(i, j, it)
+            if sel_prop and p["id"] == sel_prop["id"]:
+                self.props.selectRow(i)
+        self._history(st)
+        self._update_buttons()
+
+    @staticmethod
+    def _sel(table: QTableWidget, rows: list[dict]) -> dict | None:
+        r = table.currentRow()
+        if 0 <= r < len(rows) and table.selectionModel().isRowSelected(r, table.rootIndex()):
+            return rows[r]
+        return None
+
+    def _history(self, st: dict):
+        from jarvis.core.config import FROZEN
+
+        e = html.escape
+        if "error" in st:
+            self.history.setHtml(e(st["error"]))
+            return
+        try:
+            log_rows = self.engine.repo().log(30)
+        except Exception as ex:  # noqa: BLE001
+            self.history.setHtml(e(str(ex)))
+            return
+        items = "".join(f"<li><code>{e(r['short'])}</code> {e(r['date'][:16].replace('T', ' '))} "
+                        f"<b>{e(r['subject'])}</b> <span style='color:{theme.MUTED}'>{e(r['author'])} {e(r['refs'])}"
+                        f"</span></li>" for r in log_rows)
+        mode = ("Installed app: after deploying, use 'Build update' then 'Install update & restart' (the current "
+                "version is kept as JARVIS.previous and restored if the install fails)." if FROZEN else
+                "Running from source: deployed changes take effect when JARVIS restarts.")
+        self.history.setHtml(f"<b>Version {e(st['version'])}</b><br>{e(mode)}<br><b>Backups:</b> "
+                             f"{e(', '.join(st['backups'][:10]) or 'none yet')}<br><b>History</b><ul>{items}</ul>")
+
+    def _update_buttons(self):
+        from jarvis.core.config import FROZEN
+
+        i = self._sel(self.issues, self._issues)
+        p = self._sel(self.props, self._props)
+        ok_repo = "error" not in self._status
+        self.buttons["Propose a fix"].setEnabled(bool(i and i["fixable"] and ok_repo))
+        self.buttons["Suggest an improvement…"].setEnabled(ok_repo)
+        self.buttons["Approve && deploy"].setEnabled(bool(p and p["status"] == "ready"))
+        self.buttons["Reject"].setEnabled(bool(p and p["status"] in ("ready", "failed", "refused")))
+        self.buttons["Roll back"].setEnabled(bool(p and p["status"] == "deployed"))
+        self.buttons["Build update"].setEnabled(ok_repo and FROZEN)
+        self.buttons["Install update && restart"].setEnabled(ok_repo and FROZEN)
+
+    def _show_issue(self):
+        self._update_buttons()
+        x = self._sel(self.issues, self._issues)
+        if not x:
+            return
+        e = html.escape
+        where = f"<br><b>Where:</b> {e(x['file'])}:{x['line']}" if x["file"] else ""
+        self.issue_view.setHtml(f"<b style='color:{self.SEV.get(x['severity'])}'>{e(x['severity']).upper()}</b> · "
+                                f"{e(x['kind'])} · seen {x['count']}×<br><b>{e(x['title'])}</b>{where}<br>"
+                                f"<b>Suggestion:</b> {e(x['suggestion'] or '-')}"
+                                f"<pre style='background:#031520;padding:8px;font-family:{theme.FONT_MONO}'>"
+                                f"{e(x['detail'][:4000])}</pre>")
+
+    def _show_prop(self):
+        self._update_buttons()
+        p = self._sel(self.props, self._props)
+        if not p:
+            return
+        p = self.engine.get(p["id"]) or p
+        e = html.escape
+        tb, ta = p["tests_before"] or {}, p["tests_after"] or {}
+        review = "".join(f"<li>{e(w)}</li>" for w in (p["review"] or []))
+        diff_lines = []
+        for ln in (p["diff"] or "").splitlines()[:600]:
+            color = "#38f2b0" if ln.startswith("+") else "#ff6b81" if ln.startswith("-") else \
+                theme.ACCENT if ln.startswith("@@") else theme.TEXT
+            diff_lines.append(f"<span style='color:{color}'>{e(ln)}</span>")
+        self.prop_view.setHtml(
+            f"<b style='color:{self.STATUS.get(p['status'], theme.TEXT)}'>{e(p['status']).upper()}</b> · id "
+            f"{e(p['id'])} · branch {e(p['branch'] or '-')}<br><b>{e(p['title'])}</b><br>"
+            + (f"<b>Request:</b> {e(p['request'])}<br>" if p["request"] else "")
+            + f"<b>Explanation:</b> {e(p['explanation'] or '-')}<br>"
+            f"<b>Tests before:</b> {e(tb.get('summary', '-'))} · <b>after:</b> {e(ta.get('summary', '-'))}<br>"
+            + (f"<b style='color:{theme.DANGER}'>Refused / problems:</b><ul>{review}</ul>" if review else "")
+            + (f"<b>Notes:</b> {e(p['notes'])}<br>" if p["notes"] else "")
+            + (f"<b>Backup:</b> {e(p['backup_tag'])} · merge {e(p['merge_sha'][:10])}<br>" if p["merge_sha"] else "")
+            + f"<pre style='background:#031520;padding:8px;font-family:{theme.FONT_MONO}'>"
+            + "<br>".join(diff_lines) + "</pre>")
+
+    # -- actions --------------------------------------------------------------------------------
+    def _check(self, full: bool):
+        try:
+            self.engine.start_check(full=full, source="ui")
+        except Exception as ex:  # noqa: BLE001
+            QMessageBox.warning(self, "Self check", str(ex))
+
+    def _propose_fix(self):
+        x = self._sel(self.issues, self._issues)
+        if x:
+            self._start(lambda: self.engine.start_proposal("", x["id"], source="ui"))
+
+    def _propose_free(self):
+        text, ok = QInputDialog.getMultiLineText(
+            self, "Suggest an improvement", "What should JARVIS change in its own code? (It is developed and tested "
+                                            "on a separate branch; you review it before anything is deployed.)")
+        if ok and len(text.strip()) >= 6:
+            self._start(lambda: self.engine.start_proposal(text.strip(), "", source="ui"))
+
+    def _start(self, fn):
+        try:
+            fn()
+        except Exception as ex:  # noqa: BLE001
+            QMessageBox.warning(self, "Improvements", str(ex))
+        self.refresh()
+
+    def _deploy(self):
+        p = self._sel(self.props, self._props)
+        if not p:
+            return
+        files = ", ".join(p["files"] or []) or "?"
+        msg = (f"Deploy improvement {p['id']}?\n\n{p['title']}\n\nFiles: {files}\nTests: "
+               f"{(p['tests_after'] or {}).get('summary', '?')}\n\nA backup tag is made first. The change is merged "
+               "into your working copy and all tests run again; if anything new fails, the merge is undone "
+               "automatically.")
+        if QMessageBox.question(self, "Approve and deploy", msg) == QMessageBox.Yes:
+            self._start(lambda: self.engine.start_deploy(p["id"], approved_by="user", source="ui"))
+
+    def _reject(self):
+        p = self._sel(self.props, self._props)
+        if p and QMessageBox.question(self, "Reject", f"Reject improvement {p['id']} and delete its branch?") \
+                == QMessageBox.Yes:
+            self.engine.reject(p["id"])
+            self.refresh()
+
+    def _rollback(self):
+        p = self._sel(self.props, self._props)
+        if p and QMessageBox.question(self, "Roll back", f"Roll back improvement {p['id']} ({p['title']})?\n\nA new "
+                                      "commit reverses it; history is kept.") == QMessageBox.Yes:
+            self._start(lambda: self.engine.start_rollback(p["id"], approved_by="user", source="ui"))
+
+    def _build(self):
+        self._start(lambda: self.engine.start_build(source="ui"))
+
+    def _install(self):
+        if QMessageBox.question(self, "Install update", "Close JARVIS, install the newly built version and start it "
+                                "again? The current version is kept as JARVIS.previous and restored if the install "
+                                "fails.") != QMessageBox.Yes:
+            return
+        try:
+            self.engine.apply_update(approved_by="user")
+        except Exception as ex:  # noqa: BLE001
+            QMessageBox.warning(self, "Install update", str(ex))
+            return
+        self.quit_requested.emit()
