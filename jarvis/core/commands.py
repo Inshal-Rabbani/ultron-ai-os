@@ -182,12 +182,14 @@ def _windows(orch, m):
 def _help(orch, m):
     return CommandResult(
         "I can work offline on: opening apps ('open notepad'), screenshots, system status, daily briefing, "
-        "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, and "
+        "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
+        "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
+        "'low stock'; the Business page has the dashboard, CSV import, inventory and opportunity estimates), and "
         "'emergency stop'. With an AI provider connected (Claude API key or a local Ollama model) I can also "
         "write cited research reports ('research …', 'compare A vs B', with optional links or files), learn skills "
         "('learn … from <link>'), check and improve my own code ('self check', 'propose a fix for issue <id>'; "
-        "you approve every deployment), write and test code, operate apps and the browser, plan business and YouTube "
-        "content, and coordinate specialist agents.")
+        "you approve every deployment), write and test code, operate apps and the browser, research markets and "
+        "competitors, draft customer replies, plan YouTube content, and coordinate specialist agents.")
 
 
 class _NoMatch(Exception):

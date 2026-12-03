@@ -19,6 +19,9 @@ CODE = ["write_code_file", "run_python", "run_tests", "run_command"]
 SKILLS = ["list_skills", "skill_info", "use_skill", "learn_topic", "check_skill_sources"]
 RESEARCH = ["research_report", "list_reports", "read_report", "check_report_sources"]
 SELFIMPROVE = ["self_health_report", "list_improvements", "propose_improvement"]   # no deploy tool, by design
+BUSINESS = ["business_summary", "list_transactions", "inventory_status", "list_opportunities", "propose_transaction",
+            "evaluate_opportunity", "suggest_opportunity_risks", "plan_experiment", "business_research",
+            "draft_support_reply"]   # nothing that sends, spends, approves or voids, by design
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("orchestrator", "central orchestrator",
@@ -26,7 +29,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE,
+              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4],
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
@@ -49,11 +52,18 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "Explain problems clearly. Only use run_command when Python tools cannot do the job.",
               CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3] + SELFIMPROVE),
     AgentSpec("business", "business agent",
-              "business opportunities, e-commerce, marketing campaigns, operational reports",
-              "You are a pragmatic business analyst and marketer. Research markets and competitors with real sources, "
-              "quantify where possible, flag assumptions, and produce actionable plans or reports saved with "
-              "write_document (folder 'business'). Never publish, post or spend money.",
-              WEB + ["write_document", "search_memory", "list_projects", "update_project", "project_history"] + FILE_READ + SKILLS[:3] + RESEARCH),
+              "business opportunities, sales and revenue reports, inventory, e-commerce, marketing, customer support",
+              "You are a pragmatic business analyst. Figures come ONLY from business_summary, list_transactions and "
+              "inventory_status (the user's own records) or from cited research; quote them exactly and never "
+              "invent, estimate or extrapolate results. If the ledger is empty, say so and suggest recording or "
+              "importing data. Use propose_transaction only when the user asks you to record something new (an "
+              "invoice or receipt they show you); never re-record what the chat says was already recorded. It stays "
+              "pending until they approve. Repeat estimate figures exactly as evaluate_opportunity returns them. Evaluate ideas with evaluate_opportunity using stated assumptions and name each "
+              "number's source; research markets and competitors with business_research; plan cheap experiments "
+              "with plan_experiment. Customer replies are drafts (draft_support_reply). You cannot and must not "
+              "publish, post, message customers, buy, or spend money: tell the user what to do instead.",
+              BUSINESS + WEB + ["write_document", "search_memory", "list_projects", "update_project", "project_history"]
+              + FILE_READ + SKILLS[:3] + RESEARCH[1:]),
     AgentSpec("content", "content creation agent",
               "YouTube/video topics, scripts, titles, descriptions, thumbnails ideas, publishing packages",
               "You are a YouTube content strategist and scriptwriter. Research topics and trends, write scripts with "
@@ -79,7 +89,7 @@ def specialists() -> list[AgentSpec]:
 ROUTES: list[tuple[str, str]] = [
     ("engineer", r"\b(code|python|debug|bug|function|unit test|pytest|program|compile|refactor|traceback)\b|\b(python|powershell|bash) script\b"),
     ("content", r"\b(youtube|video|script for|thumbnail|channel|vlog|shorts|title ideas|tiktok|subscribers)\b"),
-    ("business", r"\b(business|e-?commerce|shopify|marketing|campaign|revenue|profit|startup|competitor|pricing|sales)\b"),
+    ("business", r"\b(business|e-?commerce|shopify|marketing|campaign|revenue|profit|startup|competitor|pricing|sales|ledger|inventory|stock levels?|expenses?|invoices?|customer support|opportunit(?:y|ies))\b"),
     ("research", r"\b(research|compare|find out|look up|investigate|sources|latest news|what is the best)\b"),
     ("computer", r"\b(open|launch|close|click|type|window|folder|file|desktop|screenshot|browser|website|organi[sz]e|move|rename|delete)\b"),
     ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch)\b"),

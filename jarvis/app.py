@@ -25,6 +25,7 @@ from jarvis.integrations.llm.router import ModelRouter
 from jarvis.learning import tools as learning_tools
 from jarvis.research import tools as research_tools
 from jarvis.selfimprove import tools as selfimprove_tools
+from jarvis.business import tools as business_tools
 from jarvis.memory import tools as memory_tools
 from jarvis.memory.store import Store
 from jarvis.security.audit import AuditLog
@@ -47,6 +48,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     learning_tools.register(reg)
     research_tools.register(reg)
     selfimprove_tools.register(reg)
+    business_tools.register(reg)
     return reg
 
 
@@ -133,6 +135,19 @@ class Jarvis:
 
         sched.register_action("self_check", self_check)
 
+        def business_check(payload: dict) -> None:   # read-only: low stock and items awaiting approval
+            from jarvis.business.service import get_business
+
+            try:
+                notes = get_business(self.services).check()
+            except Exception:
+                log.exception("business check failed")
+                return
+            if notes:
+                self.services.notify("Business", "\n".join(notes))
+
+        sched.register_action("business_check", business_check)
+
     def start(self) -> None:
         self.audit.record("system", "startup")
         self.services.scheduler.start()
@@ -148,6 +163,17 @@ class Jarvis:
             log.exception("provider refresh failed")
         self._start_memory_index()
         self._schedule_self_check()
+        self._schedule_business_check()
+
+    def _schedule_business_check(self) -> None:
+        sched = self.services.scheduler
+        mine = [r for r in sched.list() if r["action"] == "business_check"]
+        on = bool(self.settings.get("business.daily_check", True))
+        if on and not mine:
+            sched.every(24 * 3600, "business_check", {})
+        elif not on:
+            for r in mine:
+                sched.cancel(r["id"])
 
     def _schedule_self_check(self) -> None:
         sched = self.services.scheduler

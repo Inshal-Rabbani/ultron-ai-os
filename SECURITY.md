@@ -68,6 +68,14 @@ Also checked, no change needed:
   risk: a change to an unprotected file can still alter behaviour in ways the tests don't cover, so read the diff
   (proposals that no test proves are labelled as such) before you approve.
 
+* **Business data (V2.8)** is the user's own bookkeeping in the local database. Agents can read it and propose
+  entries, which stay pending until the user approves them. Approve, void and confirmed entries are user-only (UI,
+  or the user's own chat/voice words; `source` must be chat or voice). There is no tool that spends money, buys,
+  publishes or messages customers. Support replies are drafts, and the customer's text is treated as untrusted. The
+  business service and tool files are protected from self-improvement. Residual risk: a mis-heard voice command
+  records a wrong confirmed entry. The reply repeats the exact entry with its id and how to void it, and voids are
+  kept in the history.
+
 ## Reporting and operations
 
 * Emergency stop: the UI button, `Ctrl+Shift+Esc` in the app, the global `Ctrl+Alt+Shift+X`, the tray menu, or say "emergency stop".

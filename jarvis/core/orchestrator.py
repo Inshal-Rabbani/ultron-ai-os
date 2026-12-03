@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import re
 import threading
@@ -90,6 +91,9 @@ class Orchestrator:
         if handled is not False:
             return handled
         handled = self._improve_command(text, source)
+        if handled is not False:
+            return handled
+        handled = self._business_command(text, source)
         if handled is not False:
             return handled
 
@@ -283,6 +287,111 @@ class Orchestrator:
             self.reply(f"Can't do that: {e}")
             return None
 
+    # -- business (V2.8) -------------------------------------------------------
+    _AMT = (r"(?P<amt>(?:₹|\$|€|£|rs\.?\s*|inr\s*|usd\s*)?\d[\d,]*(?:\.\d+)?\s*(?:k|lakhs?|lac|crores?|cr)?"
+            r"(?:\s*(?:rupees|rs\.?|inr|dollars|bucks|usd|euros?|pounds))?)")
+    _WHEN = r"(?:\s+(?P<when>today|yesterday|on\s+[\w/.\- ]{3,20}?))?"
+    _SPENT = re.compile(r"^(?:i\s+)?(?:(?:have\s+)?spent|paid|(?:add|log|record)\s+(?:an?\s+)?expense(?:\s+of)?|expense)"
+                        r"\s+" + _AMT + r"\s+(?:on|for)\s+(?P<what>.+?)" + _WHEN + r"[.!]?$", re.I)
+    _EARNED = re.compile(r"^(?:i\s+)?(?:received|earned|got\s+paid|(?:add|log|record)\s+(?:an?\s+)?income(?:\s+of)?|"
+                         r"income(?:\s+of)?)\s+" + _AMT + r"\s+(?P<prep>from|for)\s+(?P<what>.+?)" + _WHEN + r"[.!]?$", re.I)
+    _SOLD = re.compile(r"^(?:i\s+|we\s+)?sold\s+(?P<qty>\d+(?:\.\d+)?)\s+(?:x\s+)?(?P<what>.+?)\s+for\s+" + _AMT
+                       + r"(?:\s+(?:total|in\s+total))?" + _WHEN + r"[.!]?$", re.I)
+    _BIZ_REPORT = re.compile(
+        r"^(?:show\s+(?:me\s+)?|give\s+me\s+|what(?:'s| is| are| was| were)\s+(?:my\s+|the\s+)?)?(?:(?:my|the)\s+)?"
+        r"(?:(?P<what>business|sales|revenue|profits?|income|expenses?)\s+(?:summary|report|numbers|figures|so\s+far)?"
+        r"\s*(?:for\s+|in\s+)?(?P<period>this\s+month|last\s+month|this\s+year|year\s+to\s+date|ytd|"
+        r"(?:the\s+)?last\s+12\s+months|all\s+time)?|how\s+is\s+my\s+business\s+doing(?:\s+(?P<period2>this\s+month|"
+        r"last\s+month|this\s+year))?)[?.!]?$", re.I)
+    _BIZ_MISC = re.compile(r"^(?:show\s+(?:me\s+)?|list\s+|what(?:'s| is)\s+)?(?P<what>low\s+stock|(?:my\s+)?inventory|"
+                           r"stock\s+levels|pending\s+transactions|proposed\s+transactions)[?.!]?$", re.I)
+    _BIZ_DECIDE = re.compile(r"^(?:please\s+)?(?P<verb>approve|void|cancel)\s+transaction\s+(?P<id>[0-9a-f]{6,12})"
+                             r"(?:\s*[:,-]?\s*(?:because\s+)?(?P<reason>.+))?$", re.I)
+
+    def _business_command(self, text: str, source: str):
+        """Record income/expenses/sales, business reports, inventory, and the user's approve/void decisions.
+        Returns a Task, None (handled with a reply) or False (not a business command)."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        ms = {k: rx.match(t) for k, rx in (("spent", self._SPENT), ("earned", self._EARNED), ("sold", self._SOLD),
+                                           ("report", self._BIZ_REPORT), ("misc", self._BIZ_MISC),
+                                           ("decide", self._BIZ_DECIDE))}
+        if ms["report"] and not re.search(r"\b(my|summary|report|numbers|figures|this|last|year|ytd|time|so far|"
+                                          r"doing)\b", t, re.I):
+            ms["report"] = None                # "what is revenue?" is a general question, not a report request
+        if not any(ms.values()):
+            return False
+        from jarvis.business.service import ERRORS, get_business
+
+        svc = get_business(self.services)
+        user = source in ("chat", "voice")
+        try:
+            if ms["decide"]:
+                if not user:
+                    self.reply("Only you can approve or void a transaction.")
+                    return None
+                m = ms["decide"]
+                tid = m.group("id")
+                b = svc.ledger.business((svc.ledger.get(tid) or {}).get("business_id"))
+                if m.group("verb").lower() == "approve":
+                    tx = svc.approve(tid)
+                    self.reply(f"Approved {tid}: {svc.ledger.describe(tx, b['currency'])}. It now counts in reports.",
+                               "business")
+                else:
+                    tx = svc.void(tid, (m.group("reason") or "").strip())
+                    self.reply(f"Voided {tid}: {svc.ledger.describe(tx, b['currency'])}. It is kept in the history "
+                               "but no longer counted.", "business")
+                return None
+            if ms["report"]:
+                m = ms["report"]
+                words = (m.group("period") or m.group("period2") or "this month").lower()
+                period = ("last_month" if "last month" in words else "ytd" if ("year" in words or "ytd" in words)
+                          else "last_12_months" if "12" in words else "all" if "all" in words else "this_month")
+                r = svc.report(period, ai=False)
+                self.reply(r["text"], "business")
+                return None
+            if ms["misc"]:
+                what = ms["misc"].group("what").lower()
+                self.reply(svc.pending_text() if ("pending" in what or "proposed" in what) else svc.inventory_text(),
+                           "business")
+                return None
+            kind = "income" if (ms["earned"] or ms["sold"]) else "expense"
+            m = ms["sold"] or ms["earned"] or ms["spent"]
+            amount = re.sub(r"\s*(rupees|rs\.?|inr)\s*$", " inr", m.group("amt").strip(), flags=re.I)
+            amount = re.sub(r"\s*(dollars|bucks|usd)\s*$", " usd", amount, flags=re.I)
+            amount = re.sub(r"\s*euros?\s*$", " eur", re.sub(r"\s*pounds\s*$", " gbp", amount, flags=re.I), flags=re.I)
+            what = m.group("what").strip().strip("\"'")
+            when = re.sub(r"^on\s+", "", (m.group("when") or "today").strip(), flags=re.I)
+            product, qty = None, None
+            if ms["sold"]:
+                qty = float(m.group("qty"))
+                product = svc.ledger.product(what)["name"]
+            payer = bool(ms["earned"]) and m.group("prep").lower() == "from"     # "received 500 from Asha"
+            tx = svc.record(kind, amount, when, category=("sales" if ms["sold"] else "" if payer else
+                                                          what.lower() if len(what.split()) <= 3 else ""),
+                            description=(f"{qty:g} x {product}" if ms["sold"] else what),
+                            counterparty=what if payer else "",
+                            product=product, quantity=qty, actor="user" if user else "agent")
+            b = svc.ledger.business(tx["business_id"])
+            msg = f"Recorded {tx['id']}: {svc.ledger.describe(tx, b['currency'])}"
+            if tx["status"] == "pending":
+                msg += " (pending your approval)."
+            else:
+                msg += f". If that's wrong, say 'void transaction {tx['id']}'."
+                dup = svc.ledger.similar(tx["kind"], tx["amount"], dt.date.fromisoformat(tx["date"]), b["id"],
+                                         exclude=tx["id"])
+                if dup:
+                    msg += (f" Note: {dup[0]['id']} ({svc.ledger.describe(dup[0], b['currency'])}) has the same "
+                            "amount within 3 days; void one of them if it's a duplicate.")
+                if product:
+                    p = svc.ledger.product(product, b["id"])
+                    if p["track_stock"]:
+                        msg += f" {p['name']} stock is now {p['stock']:g}."
+            self.reply(msg, "business")
+            return None
+        except (PermissionError, *ERRORS) as e:
+            self.reply(f"Can't do that: {e}", "business")
+            return None
+
     # -- recovery ------------------------------------------------------------
     def _run_with_failover(self, spec, text, handle, history, image_png):
         """Run an agent; if its AI provider fails mid-task, continue on the other provider."""
@@ -342,7 +451,31 @@ class Orchestrator:
                 msg = f"I couldn't reach the AI model: {msg.split(': ', 1)[-1]}"
             self.reply(f"That didn't work. {msg}", task.agent)
             return
-        self.reply(self._with_status(task, task.result), task.agent)
+        self.reply(self._with_status(task, self._check_figures(task, task.result)), task.agent)
+
+    def _check_figures(self, task: Task, body: str) -> str:
+        """Business answers: flag any number the agent wrote that no tool result, and nothing the user said, contains
+        (V2.8: never present made-up financial figures as results)."""
+        if task.agent != "business" or not body:
+            return body
+        try:
+            import json
+
+            from jarvis.business.analytics import unsupported_in_reply
+
+            sources = [task.objective or ""] + [s.output for s in task.steps] + [json.dumps(s.args, default=str)
+                                                                                for s in task.steps]
+            sources += [m["content"] for m in self.services.store.recent_messages(self.conversation_id, 12)
+                        if m["role"] == "user"]
+            bad = unsupported_in_reply(body, sources)
+        except Exception:  # noqa: BLE001
+            log.exception("figure check failed")
+            return body
+        if not bad:
+            return body
+        return (f"{body}\n\n(Check: {', '.join(bad[:8])} {'is' if len(bad) == 1 else 'are'} not in your records, the "
+                "computed estimate or your message, so treat " + ("it" if len(bad) == 1 else "them")
+                + " as unverified.)")
 
     @staticmethod
     def _with_status(task: Task, body: str) -> str:

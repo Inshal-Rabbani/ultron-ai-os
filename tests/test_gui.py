@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 11 == len(win.nav_buttons)
+    assert win.stack.count() == 12 == len(win.nav_buttons)
     for i in range(win.stack.count()):
         win._nav(i)
         qtbot.wait(30)
@@ -318,3 +318,68 @@ def test_improvements_page_shows_issues_and_needs_confirmation_to_deploy(win, ja
     page._deploy()
     assert started == [("feed0001", "user")]
     assert not page.buttons["Build update"].isEnabled()               # running from source: no app update
+
+
+def test_business_page_dashboard_ledger_import_and_opportunities(win, jarvis, qtbot, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    from jarvis.business.service import get_business
+
+    svc = get_business(jarvis.services)
+    svc.ledger.update_business(svc.ledger.business()["id"], currency="USD")
+    page = win.business_page
+    win._nav(win.stack.indexOf(page))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+
+    page.tabs.setCurrentWidget(page.dash)
+    assert page.kpi["income"].text() == "$0.00" and "nothing to report" in page.report.toPlainText()
+    assert not page.dash_buttons["AI commentary (checked)"].isEnabled()
+
+    page.tabs.setCurrentWidget(page.ledger_tab)
+    assert page.add_transaction("income", "1,200", "today", "sales", "Logo job")
+    assert page.add_transaction("expense", "€5", "today") is None            # wrong currency: refused, not converted
+    svc.record("expense", "300", description="proposed by agent", actor="agent")
+    page.status_filter.setCurrentIndex(page.status_filter.findData("pending"))
+    assert page.tx_table.rowCount() == 1 and not page.tx_buttons["Approve"].isEnabled()
+    page.tx_table.selectRow(0)
+    assert page.tx_buttons["Approve"].isEnabled()
+    page._approve()
+    assert page.tx_table.rowCount() == 0 and svc.ledger.transactions(status="pending") == []
+
+    f = tmp_path / "shop.csv"
+    f.write_text("Order Date,Item,Amount\n2026-11-02,Order 1001,49.00\n2026-11-03,Refund 1001,-49.00\n",
+                 encoding="utf-8")
+    seen = []
+    assert page.import_csv(str(f), confirm=lambda p: seen.append(p) or False) is None   # cancelled: nothing saved
+    assert len(seen[0]["rows"]) == 2 and len(svc.ledger.transactions()) == 2
+    assert page.import_csv(str(f), confirm=lambda p: True) == (2, 0)
+    assert page.import_csv(str(f), confirm=lambda p: True) == (0, 2)                    # duplicates skipped
+
+    page.tabs.setCurrentWidget(page.dash)
+    page.period.setCurrentIndex(page.period.findData("all"))
+    assert page.kpi["income"].text() == "$1,249.00" and page.kpi["expense"].text() == "$349.00"
+    assert page.kpi["profit"].text() == "$900.00"
+    assert page.chart_view is None or page.chart.series()
+
+    page.tabs.setCurrentWidget(page.opp_tab)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Sell logo templates", True))
+    monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *a, **k: ("", True))
+    page._new_opp()
+    assert page.opp_table.rowCount() == 1
+    page.opp_table.selectRow(0)
+    assert "never invented" not in page.opp_view.toPlainText()
+    page.assume["price"].setText("20")
+    page.assume["unit_cost"].setText("2")
+    page._save_opp()
+    page.opp_table.selectRow(0)
+    assert "Needed: units sold per month" in page.opp_view.toPlainText()
+    page.assume["units_per_month"].setText("30")
+    page._save_opp()
+    page.opp_table.selectRow(0)
+    text = page.opp_view.toPlainText()
+    assert "not a forecast" in text and page.assume_src["price"].text() == "source: you"
+    assert page.opp_table.item(0, 3).text() == "$540.00"
+    page._suggest()                                                      # offline: says so, invents nothing
+    assert "No AI model" in page.opp_view.toPlainText()
+    assert jarvis.store.query("SELECT 1 FROM audit_log WHERE action='business.set_assumptions'")

@@ -16,6 +16,8 @@ PROTECTED = (
     "jarvis/computer/shell.py",    # the code sandbox (Job Object, clean environment)
     "jarvis/browser/web.py",       # SSRF guard for web requests
     "jarvis/learning/sources.py",  # robots.txt, paywall and login rules
+    "jarvis/business/service.py",  # agents may only propose transactions (pending); only the user confirms
+    "jarvis/business/tools.py",    # no tool that sends, spends, approves or voids
     "tests/conftest.py",           # tests must stay offline and auto-deny nothing real
     "tests/test_security.py", "tests/test_security_audit.py", "tests/test_selfimprove.py",
     "pytest.ini", "requirements.txt", "requirements-dev.txt",   # dependency changes are made by the user

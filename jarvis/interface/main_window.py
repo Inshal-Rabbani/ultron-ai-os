@@ -182,6 +182,9 @@ class MainWindow(QMainWindow):
         self.skills_page = SkillsPage(self.s)
         self.research_page = ResearchPage(self.s)
         self.improve_page = ImprovementsPage(self.s)
+        from jarvis.interface.business_page import BusinessPage
+
+        self.business_page = BusinessPage(self.s)
         self.improve_page.quit_requested.connect(self._quit)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
@@ -191,6 +194,7 @@ class MainWindow(QMainWindow):
         for name, page in [("💬  Chat", self.chat), ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
+                           ("💼  Business", self.business_page),
                            ("🛠  Improvements", self.improve_page),
                            ("📡  Monitor", self.monitor_page),
                            ("🛡  Permissions", self.perm_page),
@@ -363,6 +367,8 @@ class MainWindow(QMainWindow):
             self.research_page.refresh()
         elif page is self.improve_page:
             self.improve_page.refresh()
+        elif page is self.business_page:
+            self.business_page.refresh()
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)

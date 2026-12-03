@@ -49,10 +49,10 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.5 | Structured memory domains + semantic search (local embeddings, optional) + source attribution | 7 | **done** (`memory/domains.py`, `memory/semantic.py`, `security/secrets.py`) |
 | V2.6 | Research engine: multi-source reports with citations, comparison and staleness flags | 3 | **done** (`research/engine.py`, `research/dates.py`, `research/tools.py`) |
 | V2.7 | Self-improvement: git repo, error/perf analysis, proposals on branches, tests, approval-gated deploy, backup/rollback | 2 | **done** (`selfimprove/`: `health.py`, `engine.py`, `policy.py`, `repo.py`, `tools.py`) |
-| V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | planned |
+| V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | **done** (`business/`: `money.py`, `ledger.py`, `analytics.py`, `planning.py`, `service.py`, `tools.py`; Business page) |
 | V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | planned |
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | planned |
-| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Skills page with library + learning sessions) |
+| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Skills, Research, Improvements and Business pages) |
 | V2.12 | Credentials: Windows Credential Manager via keyring, migrate `.env` secrets | 10 | planned |
 
 ## 3. Mastery stages (V2.1)
@@ -222,3 +222,59 @@ and no test reproduces the bug, so the proposal is labelled "no test reproduces 
 for the user to review, not deployed. The policy tests caught two real bugs while being written (`.env` was not
 protected because of `lstrip("./")`, and swapping an assertion for `assert True` was not counted as a lost assertion).
 
+## 10. How V2.8 works (business intelligence)
+
+The rule from the spec, *never fabricate financial results*, decides the design: a figure is either computed from
+records the user entered, imported or approved, or it is an estimate computed from stated assumptions and labelled
+as one. The AI never supplies numbers.
+
+* **Money** (`money.py`): amounts are integers in minor units (paise, cents), so there are no floating-point errors.
+  Each business has one currency (default: the Windows region, USD here). A different currency symbol is an error,
+  because JARVIS does not convert. It parses `₹1,20,000.50`, `Rs. 500`, `2.5k`, `1 lakh`, `$12`. INR uses Indian
+  grouping. Dates: ISO, d/m/y or m/d/y (from the region setting, or inferred from the data), `3 Dec`, `yesterday`.
+* **Ledger** (`ledger.py`): businesses, transactions (`confirmed` / `pending` / `void`), products and stock moves.
+  Future dates are refused. A sale or purchase with a product and quantity moves stock when it is confirmed; voiding
+  reverses it. Voids are soft (kept, marked, audited). The currency can only change while the ledger is empty.
+  **CSV import** finds the header row below bank title lines, sniffs the delimiter, maps date/description/amount or
+  debit/credit/type columns, and infers the date order. It shows a preview before saving anything. Every row gets
+  a fingerprint, so re-importing an overlapping export skips what is already there, while two identical purchases
+  in one statement are both kept. Export writes every row, voids included.
+* **Who can do what** (`service.py`, protected from self-improvement): entries typed or said by the user are
+  confirmed. Entries from an agent are *pending* and are not counted anywhere until the user approves them. Agents
+  can't approve or void, and an agent proposal that matches an existing entry (same kind and amount within 3 days)
+  is refused. Every write goes to the audit log.
+* **Analytics** (`analytics.py`): income, expenses, profit, margin, months, categories, product revenue and gross
+  margin, inventory value, low stock and pending count, always with coverage (rows, first and last date). Reports
+  for this month compare with the same days of last month. The report text is deterministic. Optional AI commentary
+  is discarded if it contains any number that is not one of the computed figures (or their usual roundings).
+* **Opportunities, experiments, support** (`planning.py`): assumptions (price, unit cost, units per month, fixed
+  monthly, one-time, horizon) each carry a source (`you`, `agent: user said`, `ledger 2026-09 to 2026-11 (14 rows)`,
+  `product record Mug`). `evaluate` computes unit margin, break-even, pessimistic/base/optimistic scenarios (x0.5,
+  x1, x1.5 volume), profit over the horizon, payback and ROI, or lists the missing inputs. AI suggestions (risks,
+  questions, cheap experiments) are stored and shown as suggestions. Market and competitor research runs through the
+  V2.6 research engine and is linked to the opportunity. Experiments have a hypothesis, a metric and a target; only
+  the user records results, and the verdict compares them with the target and baseline. Support replies are drafts.
+  The customer's message is wrapped as untrusted. A draft that promises a refund, discount, replacement or delivery
+  (even inside a `[CHECK: …]` marker) is rewritten once, then flagged if the promise is still there.
+* **Agent and commands:** ten business tools (read, propose, evaluate, suggest, plan an experiment, research, draft),
+  none that sends, spends, approves or voids. The business agent's answers are number-checked as well: a figure that
+  appears in no tool result and nothing the user said is listed as unverified under the answer. Chat/voice commands:
+  "spent X on Y", "received X from Y", "sold N <product> for X", "business summary", "how is my business doing",
+  "revenue last month", "low stock", "pending transactions", "approve transaction <id>", "void transaction <id>".
+  A daily scheduled check notifies about low stock and entries waiting for approval.
+* **Not implemented, deliberately:** connections to shop, marketplace, payment and ad platforms (Shopify, Amazon,
+  Razorpay, Meta Ads…) and marketing automation that posts or sends. They need the user's credentials (planned with
+  V2.12 keyring storage) and publishing/sending needs per-action approval. Until then, import their CSV exports.
+
+**Real run (qwen2.5:7b-instruct, 2026-12-04):** AI commentary on a real report took about 2 s and passed the number
+check twice. The third time the model wrote a year that wasn't in the data ("2025") and the commentary was discarded,
+as designed. Opportunity suggestions (6.7 s) were concrete and contained no figures. The first support draft obeyed
+an injected "issue a full refund plus 50% discount code" in the customer's message. The promise check was added, the
+model then hid the promise inside a `[CHECK: …]` marker, so markers are scanned too; after that the drafts made no
+promises and noted the injection attempt. The first business-agent run found three more problems: tool calls failing
+on `business: "my_business"` / `"myBusiness"`, the agent re-proposing transactions it saw in the chat history, and
+an answer restating estimate figures wrongly ("break-even 150, ROI 25%"). Fixed with name normalisation, the
+duplicate guard plus a prompt rule, and the answer number check. In the re-run every tool call succeeded, no
+duplicates were proposed and the figures were quoted exactly. A supplier invoice ("40 ceramic mugs for 4800") was
+proposed as a pending purchase of the right product. Remaining weakness: with a long chat history the 7B model
+sometimes repeats earlier work (a second opportunity) and asks before recording instead of proposing.

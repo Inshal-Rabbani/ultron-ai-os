@@ -1,7 +1,7 @@
 ; Inno Setup 6 script for a classic Setup.exe (optional; install.ps1 does the same without Inno Setup).
 ; Build: run packaging\build.ps1 first, then:  ISCC.exe packaging\jarvis.iss
 ; Per-user install, no administrator rights. User data in %LOCALAPPDATA%\JARVIS is never removed.
-#define AppVersion "2.7.0"
+#define AppVersion "2.8.0"
 
 [Setup]
 AppId={{6E3F0C52-8B7A-4C1E-9A55-4A2B7D0F1A10}
