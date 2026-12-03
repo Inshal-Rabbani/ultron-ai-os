@@ -56,6 +56,18 @@ Also checked, no change needed:
 * **Local AI model (Ollama)** runs without authentication on `127.0.0.1:11434`, as Ollama does by default.
   Anything on your PC can use it. JARVIS's own fetch tools can't reach it (F5).
 
+* **Self-improvement (V2.7)** lets the AI write changes to JARVIS's own code. Controls: changes are developed only
+  on a separate git branch in a separate worktree. `jarvis/selfimprove/policy.py` refuses any change to protected files
+  (security, permissions, approvals, audit, sandbox, SSRF guard, source-access rules, the orchestrator's user-only
+  commands, agent tool permissions, the self-improvement engine and policy, test fixtures and security tests, dependency
+  pins, packaging and `main.py`). It also refuses added synthetic input, Defender/firewall changes, approval bypasses,
+  `eval`/`exec`, `shell=True` and credential access; net removal of safety calls; and deleted, skipped or weakened
+  tests. The policy is checked when the change is written and again on the real diff right before the merge. There
+  is no agent tool to deploy, roll back or approve: only the UI buttons and the user's own typed or spoken commands
+  can. A deploy needs a clean working copy, makes a backup tag, and reverts itself if any test newly fails. Residual
+  risk: a change to an unprotected file can still alter behaviour in ways the tests don't cover, so read the diff
+  (proposals that no test proves are labelled as such) before you approve.
+
 ## Reporting and operations
 
 * Emergency stop: the UI button, `Ctrl+Shift+Esc` in the app, the global `Ctrl+Alt+Shift+X`, the tray menu, or say "emergency stop".

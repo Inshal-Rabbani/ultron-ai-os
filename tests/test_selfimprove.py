@@ -343,9 +343,11 @@ def test_deploy_is_undone_when_tests_fail_after_the_merge(jarvis, mini, monkeypa
 
 def test_reject_deletes_the_branch(jarvis, mini):
     eng = get_engine(jarvis.services)
-    use(jarvis, CALC_FIXED_REPLY)
-    wait(jarvis, eng.start_proposal("add() returns the wrong result"))
+    use(jarvis, CALC_FIXED_REPLY.split("FILE: tests/test_more.py")[0])     # the fix without a regression test
+    t = wait(jarvis, eng.start_proposal("add() returns the wrong result"))
     p = eng.list()[0]
+    assert p["status"] == "ready" and "No test reproduces the original problem" in p["notes"]
+    assert "Review the change yourself" in t.result
     assert eng.reject(p["id"]) and eng.get(p["id"])["status"] == "rejected"
     assert not git(mini, "branch", "--list", p["branch"])
     assert not eng.reject(p["id"])

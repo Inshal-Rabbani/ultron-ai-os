@@ -1531,7 +1531,7 @@ class ImprovementsPage(QWidget):
         msg = (f"Deploy improvement {p['id']}?\n\n{p['title']}\n\nFiles: {files}\nTests: "
                f"{(p['tests_after'] or {}).get('summary', '?')}\n\nA backup tag is made first. The change is merged "
                "into your working copy and all tests run again; if anything new fails, the merge is undone "
-               "automatically.")
+               "automatically." + (f"\n\nNote: {p['notes']}" if p.get("notes") else ""))
         if QMessageBox.question(self, "Approve and deploy", msg) == QMessageBox.Yes:
             self._start(lambda: self.engine.start_deploy(p["id"], approved_by="user", source="ui"))
 

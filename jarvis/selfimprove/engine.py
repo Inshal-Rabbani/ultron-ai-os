@@ -531,12 +531,16 @@ class ImprovementEngine:
         if not sha:
             self._update(pid, status="failed", notes="commit failed")
             raise RuntimeError("could not commit the change on its branch")
-        self._update(pid, status="ready", commit_sha=sha)
-        self._audit("system", "ready", pid, "ok", {"branch": branch, "commit": sha, "tests": after.summary()})
         new_tests = after.total - before.total
+        fixed_test = iss.get("kind") == "test"          # the failing test now passes: the fix is shown by a test
+        note = "" if new_tests > 0 or fixed_test else (
+            "No test reproduces the original problem: all tests pass, but none shows that the problem is gone. "
+            "Review the change yourself before deploying it.")
+        self._update(pid, status="ready", commit_sha=sha, notes=note)
+        self._audit("system", "ready", pid, "ok", {"branch": branch, "commit": sha, "tests": after.summary()})
         return (f"Improvement {pid} is ready for your review: {iss.get('title') or request}\n{expl}\n"
                 f"Branch {branch}; tests: {after.summary()}"
-                + (f" ({new_tests} new test(s))" if new_tests > 0 else " (no new test was added)")
+                + (f" ({new_tests} new test(s))" if new_tests > 0 else "") + (f". Note: {note}" if note else "")
                 + f". Review the diff on the Improvements page, then approve with 'deploy improvement {pid}' or "
                   "reject it.")
 

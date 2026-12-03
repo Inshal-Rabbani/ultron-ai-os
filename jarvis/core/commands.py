@@ -185,7 +185,8 @@ def _help(orch, m):
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, and "
         "'emergency stop'. With an AI provider connected (Claude API key or a local Ollama model) I can also "
         "write cited research reports ('research …', 'compare A vs B', with optional links or files), learn skills "
-        "('learn … from <link>'), write and test code, operate apps and the browser, plan business and YouTube "
+        "('learn … from <link>'), check and improve my own code ('self check', 'propose a fix for issue <id>'; "
+        "you approve every deployment), write and test code, operate apps and the browser, plan business and YouTube "
         "content, and coordinate specialist agents.")
 
 

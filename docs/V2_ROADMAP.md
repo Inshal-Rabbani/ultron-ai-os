@@ -48,7 +48,7 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.4 | Skill execution + reuse in tasks, source-change detection (re-verify when docs change) | 1 | **done** (`use_skill`, `check_skill_sources`, Re-verify) |
 | V2.5 | Structured memory domains + semantic search (local embeddings, optional) + source attribution | 7 | **done** (`memory/domains.py`, `memory/semantic.py`, `security/secrets.py`) |
 | V2.6 | Research engine: multi-source reports with citations, comparison and staleness flags | 3 | **done** (`research/engine.py`, `research/dates.py`, `research/tools.py`) |
-| V2.7 | Self-improvement: git repo, error/perf analysis, proposals on branches, tests, approval-gated deploy, backup/rollback | 2 | planned |
+| V2.7 | Self-improvement: git repo, error/perf analysis, proposals on branches, tests, approval-gated deploy, backup/rollback | 2 | **done** (`selfimprove/`: `health.py`, `engine.py`, `policy.py`, `repo.py`, `tools.py`) |
 | V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | planned |
 | V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | planned |
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | planned |
@@ -183,4 +183,42 @@ moves the file to the Recycle Bin and is audit-logged. Agent tools: `research_re
   twice and failures are listed in the report, but JARVIS does not rotate engines to get around blocks. Giving your
   own links makes research reliable. A search API key (e.g. Brave Search) would fix this for good; it needs your
   account and is not set up.
+
+## 9. How V2.7 works (self-improvement)
+
+* **Repository:** D:\Jarvis is a local git repository (initialised 2026-12-04, baseline tag `jarvis-baseline-v2.6`,
+  local identity "JARVIS", nothing pushed anywhere). The packaged app finds it through `source_dir.txt`, which the
+  build writes; the setting `selfimprove.repo` overrides this.
+* **Health check** (`health.py`, read-only): log errors grouped by exception and location. A call-signature error
+  is traced to the function it names, not the caller. Also: recurring failed steps and task crashes, per-agent and
+  per-tool timings and failure rates, RAM/database/log size, `pip check`, OSV vulnerabilities and PyPI releases for
+  the pinned requirements (full check only), AST code quality, the full test suite (full check only) and skills that
+  need review. Each issue has a stable id and says whether a code change could fix it. A quick check runs every 24
+  hours through the scheduler and notifies you only about new high-severity problems.
+* **Proposal** (`engine.py`): a `git worktree` on `improve/<id>` from main, so the working copy is never touched. It
+  runs the baseline tests (cached per commit), shows the model the relevant code (for a failing test, the test and
+  the code it imports) and asks for exact SEARCH/REPLACE edits, which must match exactly once. The policy check and
+  a compile check follow, then the full suite. The change is kept only if no new test fails, no fewer tests run, and
+  a targeted failing test now passes. One repair attempt starts again from the base and includes the failure
+  summary. The commit is on the branch, the status is *ready*, and the worktree is removed.
+* **Policy** (`policy.py`, itself protected): protected paths, allowed areas (`jarvis/`, `tests/`, docs), banned
+  added code, no net loss of safety calls, and no removed, skipped or always-true tests. It is checked twice: when
+  the change is written, and on `git diff main...branch` right before merging.
+* **Deploy** (the user only): working copy on main with no uncommitted changes, policy re-check, backup tag
+  `jarvis-backup-<time>`, `merge --no-ff`, full tests on the merged code, and `git revert -m 1` of the merge if
+  anything new fails. **Rollback** is a `git revert`, so history is never rewritten. **Reject** deletes the branch.
+* **Installed app update:** *Build update* runs `packaging/build.ps1` (tests, then PyInstaller). *Install update &
+  restart* writes a small PowerShell updater that waits for JARVIS to exit, renames the current install to
+  `JARVIS.previous`, copies the new build, restores the previous copy if anything fails, and starts JARVIS again.
+* **Version management:** version 2.7.0 (`jarvis/__init__.py`, used by the build for the zip name); the page shows
+  `git describe`, the backup tags and the history.
+
+**Real run (qwen2.5:7b-instruct, 2026-12-04):** the first quick check (1.5 s) found a real V2.5 bug in the installed
+app's log. The memory-index handler `changed(**_)` rejected the event argument, so the semantic index never re-synced
+after memory edits (only at startup and during searches). The check traced it to `jarvis/app.py`. The proposal ran in
+241 s: baseline 294 passed (118 s), one edit to `jarvis/app.py`, policy allowed, 294 passed after (116 s), committed on
+`improve/764620b3`, status *ready*. The fix (`def changed(self, **_)`) works but names the event parameter `self`,
+and no test reproduces the bug, so the proposal is labelled "no test reproduces the original problem". It was left
+for the user to review, not deployed. The policy tests caught two real bugs while being written (`.env` was not
+protected because of `lstrip("./")`, and swapping an assertion for `assert True` was not counted as a lost assertion).
 
