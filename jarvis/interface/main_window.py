@@ -194,13 +194,19 @@ class MainWindow(QMainWindow):
 
             logging.getLogger(__name__).exception("trading page unavailable")
             self.trading_page = QLabel(f"The trading lab could not start: {e}")
+        from jarvis.interface.insights_page import InsightsPage
+
+        self.insights_page = InsightsPage(self.s)
+        self.insights_page.open_page.connect(self._open_named)
+        self.insights_page.prefs_changed.connect(self.j.schedule_proactive_scan)
         self.improve_page.quit_requested.connect(self._quit)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
         self.monitor_page = MonitorPage(self.s)
         self.settings_page = SettingsPage(self.s, self._voice_status)
         self.settings_page.voice_toggled.connect(self._voice_enabled_changed)
-        for name, page in [("💬  Chat", self.chat), ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
+        for name, page in [("💬  Chat", self.chat), ("💡  Insights", self.insights_page),
+                           ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
                            ("💼  Business", self.business_page),
@@ -216,6 +222,7 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _=False, i=idx: self._nav(i))
             ll.addWidget(b)
             self.nav_buttons.append(b)
+        self._update_insight_badge()
         ll.addSpacing(6)
         self.stop_btn = QPushButton("■  EMERGENCY STOP")
         self.stop_btn.setObjectName("danger")
@@ -381,6 +388,25 @@ class MainWindow(QMainWindow):
             self.business_page.refresh()
         elif page is self.trading_page and hasattr(page, "refresh"):
             self.trading_page.refresh()
+        elif page is self.insights_page:
+            self.insights_page.refresh()
+
+    def _open_named(self, name: str):
+        """Switch to the page whose nav label contains name (used by the Insights page's actions)."""
+        for i, b in enumerate(self.nav_buttons):
+            if name.lower() in b.text().lower():
+                self._nav(i)
+                return
+
+    def _update_insight_badge(self):
+        try:
+            from jarvis.proactive.insights import LEVELS
+
+            n = sum(1 for i in self.insights_page.eng.insights.list("open") if LEVELS[i["level"]] >= 1)
+        except Exception:  # noqa: BLE001
+            n = 0
+        b = self.nav_buttons[self.stack.indexOf(self.insights_page)]
+        b.setText("💡  Insights" + (f"  ({n})" if n else ""))
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)
@@ -574,6 +600,10 @@ class MainWindow(QMainWindow):
             self.summon(d.get("reason", ""))
         elif topic == events.VOICE_TRANSCRIPT:
             self.chat.typing.setText(f"Heard: {d['text']}")
+        elif topic == events.INSIGHTS_UPDATED:
+            self._update_insight_badge()
+            if self.stack.currentWidget() is self.insights_page:
+                self.insights_page.refresh()
         elif topic == events.NOTIFICATION:
             if d.get("title") != "JARVIS" and self.tray.isVisible():
                 self.tray.showMessage(d.get("title", "JARVIS"), d.get("text", ""), app_icon(), 8000)

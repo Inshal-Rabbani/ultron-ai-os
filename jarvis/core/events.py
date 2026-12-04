@@ -70,3 +70,4 @@ MEMORY_CHANGED = "memory.changed"
 PROVIDER_STATUS = "llm.status"           # provider, model, available, detail
 NOTIFICATION = "notify"                  # title, text
 MONITOR_ALERT = "monitor.alert"          # level, text, source
+INSIGHTS_UPDATED = "proactive.insights"  # found, new, resolved (V2.10 proactive scan finished)

@@ -148,6 +148,12 @@ class Store:
             self.conn.execute("UPDATE memories SET domain=? WHERE id=?",
                               (infer_domain(r["kind"], r["content"], r["tags"]), r["id"]))
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_memories_domain ON memories(domain)")
+        # V2.10: scheduled jobs record consecutive failures so the proactive scan can report broken workflows
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(schedules)").fetchall()}
+        if "failures" not in scols:
+            self.conn.execute("ALTER TABLE schedules ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+        if "last_error" not in scols:
+            self.conn.execute("ALTER TABLE schedules ADD COLUMN last_error TEXT NOT NULL DEFAULT ''")
 
     def add_memory(self, content: str, kind: str = "fact", tags: str = "", source: str = "user",
                    approved: bool = False, domain: str | None = None, source_ref: str = "",

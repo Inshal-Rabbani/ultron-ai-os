@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 13 == len(win.nav_buttons)
+    assert win.stack.count() == 14 == len(win.nav_buttons)
     for i in range(win.stack.count()):
         win._nav(i)
         qtbot.wait(30)
@@ -432,3 +432,45 @@ def test_trading_page_backtest_paper_order_halt_and_resume(win, jarvis, qtbot, m
     finally:
         page.lab = old
         lab.close()
+
+
+def test_insights_page_lists_acts_and_saves_preferences(win, jarvis, qtbot, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    s = jarvis.services
+    jarvis.settings.set("proactive.quiet_hours", "", persist=False)
+    s.store.add_todo("Call bank", due=time.time() - 3600)
+    s.store.add_memory("likes tea", source="agent")
+    page = win.insights_page
+    win._nav(win.stack.indexOf(page))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    page.eng.scan(notify=False)
+    page.refresh()
+    titles = [page.table.item(r, 2).text() for r in range(page.table.rowCount())]
+    assert "1 overdue to-do(s)" in titles and "1 memory suggestion(s) await your review" in titles
+    qtbot.waitUntil(lambda: win.nav_buttons[win.stack.indexOf(page)].text().endswith("(2)"), timeout=3000)
+    page.table.selectRow(titles.index("1 memory suggestion(s) await your review"))
+    assert page.buttons["Accept"].isEnabled() and page.buttons["Accept"].text() == "Open Memory"
+    assert "Evidence" in page.detail.toHtml()
+    page._accept()
+    assert win.stack.currentWidget() is win.memory_page                    # 'open' actions navigate
+    win._nav(win.stack.indexOf(page))
+    titles = [page.table.item(r, 2).text() for r in range(page.table.rowCount())]
+    page.table.selectRow(titles.index("1 overdue to-do(s)"))
+    assert not page.buttons["Accept"].isEnabled()                          # no suggested action
+    page._snooze(3)
+    assert page.eng.insights.list("snoozed")
+    page.tabs.setCurrentWidget(page.prefs_tab)
+    page.p_quiet.setText("nonsense")
+    assert page.save_prefs() is False
+    page.p_quiet.setText("23:00-06:00")
+    page.p_scan.setValue(30)
+    page.p_cats["trading"].setChecked(False)
+    assert page.save_prefs()
+    assert jarvis.settings.get("proactive.quiet_hours") == "23:00-06:00"
+    assert jarvis.settings.get("proactive.categories.trading") is False
+    assert [r["spec"] for r in s.scheduler.list() if r["action"] == "proactive_scan"] == ["1800"]
+    page.tabs.setCurrentWidget(page.hist_tab)
+    assert page.hist.rowCount() == 1 and page.hist.item(0, 0).text() == "done"

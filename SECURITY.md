@@ -76,6 +76,15 @@ Also checked, no change needed:
   records a wrong confirmed entry. The reply repeats the exact entry with its id and how to void it, and voids are
   kept in the history.
 
+* **Proactive intelligence (V2.10)** only reads: the scan writes nothing but its own insight table and log.
+  Accepting, dismissing and snoozing insights and changing notification preferences are user-only (`source` chat,
+  voice or the UI; refusals are audited). Agents have three read-only tools. An accepted action is one of a fixed
+  set (project next step, learn, self check, propose a fix, re-verify a skill, open a page); its argument comes from
+  stored records, so it is reduced to plain words before it becomes a command, and it then runs as the user's
+  command through the normal permission and approval checks. Notifications respect quiet hours, a daily cap and the
+  emergency stop. `engine.py` and `tools.py` are protected from self-improvement. Residual risk: an insight's title
+  can contain text from a task title or a project name the user typed, shown back to the user only.
+
 * **Trading lab (V2.9)** is simulation only: there is no broker integration, no exchange credential and no code
   path that places a real order. Market data comes from Binance's public, key-less market-data endpoint through the
   same SSRF-guarded client as other web requests, or from the user's CSV files. Paper orders from agents pass the

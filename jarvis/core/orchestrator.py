@@ -99,6 +99,9 @@ class Orchestrator:
         handled = self._business_command(text, source)
         if handled is not False:
             return handled
+        handled = self._proactive_command(text, source)
+        if handled is not False:
+            return handled
 
         cmd = commands.safe_match(self, text)
         if cmd is not None:
@@ -420,6 +423,115 @@ class Orchestrator:
     _T_ALERT = re.compile(r"^(?:please\s+)?(?:alert|notify|tell)\s+me\s+(?:when|if)\s+" + _SYMBOL + r"\s+(?:goes\s+|is\s+"
                           r"|gets\s+|trades\s+|moves\s+)?(?P<op>above|below|over|under)\s+\$?(?P<px>[\d.,]+)[.!]?$", re.I)
     _IV_WORDS = {"daily": "1d", "hourly": "1h", "weekly": "1w"}
+
+    # -- V2.10 proactive intelligence -----------------------------------------------------------------------
+    _P_ACT = re.compile(r"^(?:please\s+)?(?P<verb>accept|do|go ahead with|dismiss|ignore|hide|snooze|postpone)\s+"
+                        r"(?:the\s+)?(?:insight|suggestion)\s+(?P<id>[0-9a-f]{6})"
+                        r"(?:\s+(?:for\s+)?(?P<n>\d{1,2})\s+(?P<u>days?|weeks?))?[.!]?$", re.I)
+    _P_LIST = re.compile(r"^(?:what|anything)\s+(?:else\s+)?(?:needs|requires|wants|should\s+have)\s+my\s+attention"
+                         r"(?:\s+today)?[.!?]?$|^(?:show\s+(?:me\s+)?)?(?:my\s+|the\s+)?(?:insights|suggestions)"
+                         r"[.!?]?$|^any(?:thing)?\s+(?:suggestions|insights|i\s+should\s+know(?:\s+about)?)[.!?]?$|"
+                         r"^what\s+should\s+i\s+(?:know|look\s+at|focus\s+on)(?:\s+today)?[.!?]?$", re.I)
+    _P_PROGRESS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:my\s+|the\s+)?projects?\s+progress[.!?]?$|"
+                             r"^how\s+are\s+my\s+projects(?:\s+(?:going|doing))?[.!?]?$|"
+                             r"^(?:which|what|any|show\s+(?:me\s+)?)\s*(?:my\s+)?(?:stalled|unfinished)\s+projects?"
+                             r"[.!?]?$", re.I)
+    _P_SKILLS = re.compile(r"^(?:recommend|suggest)\s+(?:some\s+)?(?:new\s+)?skills?(?:\s+(?:to\s+learn|for\s+you))?"
+                           r"[.!?]?$|^what\s+(?:skills?\s+)?should\s+(?:i\s+teach\s+you|you\s+learn)(?:\s+next)?"
+                           r"[.!?]?$", re.I)
+    _P_NOTIFY = re.compile(r"^(?:turn|switch)\s+(?P<a>on|off)\s+(?:proactive\s+)?(?:notifications|suggestions)"
+                           r"[.!]?$|^(?:turn|switch)\s+(?:proactive\s+)?(?:notifications|suggestions)\s+(?P<b>on|off)"
+                           r"[.!]?$|^(?P<c>stop|pause|resume|start)\s+proactive\s+(?:notifications|suggestions)[.!]?$|"
+                           r"^(?:set\s+)?quiet\s+hours\s+(?:to\s+|from\s+)?(?P<q>\d{1,2}:\d{2})\s*(?:-|to)\s*"
+                           r"(?P<q2>\d{1,2}:\d{2})[.!]?$", re.I)
+
+    def _proactive_command(self, text: str, source: str):
+        """Insights: list, project progress, skill suggestions, and the user's accept/dismiss/snooze and
+        notification settings. Returns a Task, None (handled with a reply) or False (not a proactive command)."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        act, lst, prog = self._P_ACT.match(t), self._P_LIST.match(t), self._P_PROGRESS.match(t)
+        skills, notify = self._P_SKILLS.match(t), self._P_NOTIFY.match(t)
+        if not (act or lst or prog or skills or notify):
+            return False
+        from jarvis.proactive import detectors
+        from jarvis.proactive.engine import get_proactive, parse_quiet
+
+        eng = get_proactive(self.services)
+        user = source in ("chat", "voice")
+        try:
+            if act:
+                if not user:
+                    self.services.audit.record(source, "proactive.command", t[:80], "write", "refused",
+                                               {"why": "user only"})
+                    self.reply("Only you can accept, dismiss or snooze an insight.", "assistant")
+                    return None
+                verb, ref = act.group("verb").lower(), act.group("id")
+                if verb in ("dismiss", "ignore", "hide"):
+                    i = eng.dismiss(ref, source)
+                    self.reply(f"Dismissed: {i['title']}. I won't bring it up again unless it comes back after "
+                               f"being resolved.", "assistant")
+                elif verb in ("snooze", "postpone"):
+                    days = int(act.group("n") or 3) * (7 if (act.group("u") or "").lower().startswith("week") else 1)
+                    i = eng.snooze(ref, days, source)
+                    self.reply(f"Snoozed for {days} day(s): {i['title']}.", "assistant")
+                else:
+                    msg, task = eng.accept(ref, source)
+                    if task is None:
+                        self.reply(msg, "assistant")
+                    return task
+                return None
+            if notify:
+                if not user:
+                    self.reply("Only you can change notification settings.", "assistant")
+                    return None
+                if notify.group("q"):
+                    spec = f"{notify.group('q')}-{notify.group('q2')}"
+                    if not parse_quiet(spec):
+                        self.reply("Use times like 22:00 to 07:00.", "assistant")
+                        return None
+                    self.services.settings.set("proactive.quiet_hours", spec)
+                    self.services.audit.record("user", "settings.change", "proactive.quiet_hours", "write", "ok",
+                                               {"value": spec})
+                    self.reply(f"Quiet hours set to {spec}: no proactive notifications then; they wait for the next "
+                               "briefing.", "assistant")
+                    return None
+                word = (notify.group("a") or notify.group("b") or notify.group("c")).lower()
+                on = word in ("on", "resume", "start")
+                self.services.settings.set("proactive.notify", on)
+                self.services.audit.record("user", "settings.change", "proactive.notify", "write", "ok", {"value": on})
+                self.reply("Proactive notifications are on." if on else
+                           "Proactive notifications are off. I'll still collect insights for the briefing and the "
+                           "Insights page.", "assistant")
+                return None
+            if prog:
+                self.reply("Project progress:\n" + detectors.progress_text(detectors.project_progress(self.services)),
+                           "assistant")
+                return None
+            if skills:
+                picks = detectors.skill_recommendations(self.services, cfg=eng.cfg())
+                if not picks:
+                    self.reply("Nothing keeps coming up in your recent requests that a skill doesn't already cover. "
+                               "Ask me to 'learn …' anything you'd like me to get better at.", "assistant")
+                else:
+                    self.reply("Skills worth learning, from your requests in the last 30 days:\n" + "\n".join(
+                        f"- {p['term']}: {p['mentions']} request(s)" + (f", {p['failed']} failed" if p["failed"] else "")
+                        + f" (e.g. {p['examples'][0]})" for p in picks)
+                        + "\nSay 'learn <topic>' to start one.", "assistant")
+                return None
+            eng.scan(notify=False)
+            rows = eng.insights.list("open")
+            if not rows:
+                self.reply("Nothing needs your attention right now.", "assistant")
+                return None
+            lines = [f"- [{i['id']}] {i['title']}" + (f" ({i['evidence'][:140]})" if i["evidence"] else "")
+                     for i in rows[:10]]
+            more = f"\n…and {len(rows) - 10} more on the Insights page." if len(rows) > 10 else ""
+            self.reply("Here's what I found:\n" + "\n".join(lines) + more
+                       + "\nSay 'accept', 'dismiss' or 'snooze insight <id>'.", "assistant")
+            return None
+        except (ValueError, PermissionError, RuntimeError) as e:
+            self.reply(f"Can't do that: {e}", "assistant")
+            return None
 
     _T_LIVE = re.compile(r"\b(?:live|real[- ]money)\s+(?:trading|trades?|orders?|account)\b|\bgo(?:ing)? live\b|"
                          r"\b(?:set|turn|switch)\s+(?:it|this|that|them)\s+(?:up\s+)?(?:on\s+)?live\b|"

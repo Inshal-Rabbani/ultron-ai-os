@@ -8,7 +8,7 @@ from jarvis.automation import tools as automation_tools
 from jarvis.automation.monitor import Monitor
 from jarvis.automation.scheduler import Scheduler
 from jarvis.automation.task_engine import TaskEngine
-from jarvis.automation.tools import briefing_text
+from jarvis.automation.tools import full_briefing
 from jarvis.browser import automation as browser_tools
 from jarvis.browser import web as web_tools
 from jarvis.computer import files as file_tools
@@ -26,6 +26,7 @@ from jarvis.learning import tools as learning_tools
 from jarvis.research import tools as research_tools
 from jarvis.selfimprove import tools as selfimprove_tools
 from jarvis.business import tools as business_tools
+from jarvis.proactive import tools as proactive_tools
 from jarvis.memory import tools as memory_tools
 from jarvis.memory.store import Store
 from jarvis.security.audit import AuditLog
@@ -49,6 +50,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     research_tools.register(reg)
     selfimprove_tools.register(reg)
     business_tools.register(reg)
+    proactive_tools.register(reg)
     try:                                   # the trading lab is a separate module: its failure must not stop JARVIS
         from jarvis.trading import tools as trading_tools
 
@@ -126,7 +128,16 @@ class Jarvis:
             self.orchestrator.reply(f"Reminder: {text}", "assistant")
 
         def briefing(payload: dict) -> None:
-            self.orchestrator.reply(briefing_text(self.services), "assistant")
+            self.orchestrator.reply(full_briefing(self.services), "assistant")
+
+        def proactive_scan(payload: dict) -> None:   # read-only scan; notifies per the user's preferences
+            from jarvis.proactive.engine import get_proactive
+
+            eng = get_proactive(self.services)
+            if eng.cfg()["enabled"]:
+                eng.scan(notify=True)
+
+        sched.register_action("proactive_scan", proactive_scan)
 
         sched.register_action("reminder", reminder)
         sched.register_action("briefing", briefing)
@@ -183,6 +194,20 @@ class Jarvis:
         self._schedule_self_check()
         self._schedule_business_check()
         self._schedule_trading_tick()
+        self.schedule_proactive_scan()
+
+    def schedule_proactive_scan(self) -> None:
+        """One interval job at proactive.scan_minutes (re-created when the interval changes), none when it's off."""
+        sched = self.services.scheduler
+        mine = [r for r in sched.list() if r["action"] == "proactive_scan"]
+        on = bool(self.settings.get("proactive.enabled", True))
+        seconds = max(15, int(self.settings.get("proactive.scan_minutes", 60) or 60)) * 60
+        keep = [r for r in mine if on and int(r["spec"]) == seconds]
+        for r in mine:
+            if r not in keep[:1]:
+                sched.cancel(r["id"])
+        if on and not keep:
+            sched.every(seconds, "proactive_scan", {})
 
     def _trading_active(self) -> bool:
         """True if the lab has bots or alerts (checked without opening it when its database doesn't exist)."""

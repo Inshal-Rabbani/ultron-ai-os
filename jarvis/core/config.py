@@ -48,6 +48,17 @@ DEFAULTS: dict[str, Any] = {
     "business": {"daily_check": True},
     # V2.9 trading lab: research and PAPER trading only (no broker, no live orders). tick = bots, limits, alerts.
     "trading": {"tick_seconds": 300},
+    # V2.10 proactive intelligence: a read-only scan every scan_minutes finds stalled projects, overdue to-dos,
+    # failing jobs, operational problems, things awaiting your decision and skills worth learning. Notifications:
+    # only insights at min_level or above (info < attention < warning), never in quiet_hours, at most max_per_day,
+    # repeated after remind_days if still open, spoken only if speak is on. Suggested actions run only when you
+    # accept them. Categories can be switched off one by one.
+    "proactive": {"enabled": True, "scan_minutes": 60, "notify": True, "speak": False, "min_level": "attention",
+                  "quiet_hours": "22:00-07:00", "max_per_day": 4, "remind_days": 3, "project_stale_days": 7,
+                  "skill_min_mentions": 3,
+                  "categories": {"projects": True, "todos": True, "workflows": True, "operations": True,
+                                 "improvements": True, "skills": True, "memory": True, "business": True,
+                                 "trading": True}},
     # Self-learning: skills (steps that worked), lessons (reflection after each task) and facts you state.
     # Learned text is advice only; approvals still apply. See jarvis/core/learning.py.
     "learning": {"enabled": True, "reflect": True,

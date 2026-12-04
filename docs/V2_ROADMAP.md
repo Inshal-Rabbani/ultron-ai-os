@@ -51,8 +51,8 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.7 | Self-improvement: git repo, error/perf analysis, proposals on branches, tests, approval-gated deploy, backup/rollback | 2 | **done** (`selfimprove/`: `health.py`, `engine.py`, `policy.py`, `repo.py`, `tools.py`) |
 | V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | **done** (`business/`: `money.py`, `ledger.py`, `analytics.py`, `planning.py`, `service.py`, `tools.py`; Business page) |
 | V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | **done**, stages A–E (`trading/`: `data.py`, `indicators.py`, `strategies.py`, `backtest.py`, `paper.py`, `lab.py`, `tools.py`; Trading page). Stage F (live) not built |
-| V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | planned |
-| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Skills, Research, Improvements, Business and Trading pages) |
+| V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | **done** (`proactive/`: `insights.py`, `detectors.py`, `engine.py`, `briefing.py`, `tools.py`; Insights page) |
+| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Insights, Skills, Research, Improvements, Business and Trading pages) |
 | V2.12 | Credentials: Windows Credential Manager via keyring, migrate `.env` secrets | 10 | planned |
 
 ## 3. Mastery stages (V2.1)
@@ -342,3 +342,59 @@ earlier comparison instead of answering. That is now answered deterministically 
 the 3-year comparison answer quoted EMA crossover +76.5%, Sharpe 0.75, drawdown 32.3% and buy-and-hold +19.7%,
 drawdown 57.6%, exactly as the tool computed them. It mentioned the drawdown, said past results don't predict future
 ones and suggested the overfitting check before paper trading.
+
+## 12. How V2.10 works (proactive intelligence)
+
+Module 8 lists what JARVIS should do on its own initiative and adds one rule: proactive actions must respect the
+configured permissions and notification preferences. So the proactive part only *reads* and *tells*. Anything that
+changes something is a suggestion the user accepts.
+
+* **Scan** (`detectors.py`): nine detectors, each run separately so one failure doesn't hide the others (and its
+  earlier insights aren't wrongly resolved). The scan takes about 0.03 s on the real database.
+  * *Projects:* an active project with no activity (project update, note, to-do added or done, a task naming it) for
+    `project_stale_days` (7). The evidence names the last activity. `project_progress` gives to-dos done/open/overdue,
+    this week's notes and completions.
+  * *To-dos:* overdue, and due today.
+  * *Workflows (approved jobs):* the scheduler now records consecutive failures and the last error of every job
+    (`schedules.failures`, `last_error`, reset on success). Failing jobs, watchers that can't check their target and
+    watchers waiting for more than a week are reported.
+  * *Operations:* failed health checks (Scheduler and Monitor only once they've been started), tasks that failed
+    or couldn't be verified in the last 24 hours, a tool failing 3+ times in a week (with its last error), high
+    self-check issues (pointing to an existing fix if one is being developed or is ready) and a self check older
+    than 7 days.
+  * *Improvements:* proposals ready for review; fixable medium issues (up to 3).
+  * *Skills:* skills marked for review. **Recommendations:** words and 2-3 word phrases (never spanning a stop word)
+    from the user's own requests of the last 30 days that used a tool or failed (conversation and background tasks
+    don't count). A topic needs 3 requests (failures count double in the ranking) and no skill or learning session
+    covering it. Terms that come from mostly the same requests collapse into one suggestion.
+  * *Memory, business, trading:* pending memory suggestions; low stock, proposed ledger entries and a ledger with
+    nothing recorded for 14 days; trading halted, halted accounts, bots proposed by an agent or paused by bad data.
+* **Insights** (`insights.py`): a stable key per condition, a short id, a category, a level (info, attention,
+  warning), title, detail, evidence and an optional action. A condition that's no longer found is *resolved*; one that
+  comes back is reopened as new. Dismissed stays dismissed while the condition lasts. Snoozed comes back after 1-90
+  days.
+* **Notifications** (`engine.py`): at most one per scan, combining everything due. An insight is due when it's open,
+  its category is on, its level is at least `min_level` (attention) and it has never been notified, has become more
+  serious, or was last notified `remind_days` (3) ago. Nothing during quiet hours (22:00-07:00), after
+  `max_per_day` (4), while the emergency stop is active, or when notifications are off: those insights wait for the
+  briefing and the Insights page. Notifications go to the tray and the chat, and are spoken only if `speak` is on.
+* **Actions:** accept, dismiss and snooze are user-only (chat, voice or the Insights page; refusals are audited).
+  Accepting runs one of a fixed set of commands as the user's own command, so every permission and approval rule
+  still applies: suggest a project's next step (an agent answer), `learn <topic>`, `self check`, `propose a fix for
+  issue <id>`, `re-verify skill <name>`, or opening a page. Arguments are reduced to plain words first.
+* **Briefing** (`briefing.py`, also the `daily_briefing` tool and the scheduled briefing): today's reminders and
+  to-dos, what needs attention, project progress, this month's business report from confirmed records (or when the
+  last record was), paper-trading results at stored prices (no network), warnings from the last 24 hours, and
+  suggestions. Deterministic text, no AI, so no invented figures. A failing section is named and the rest still
+  comes.
+* **Agent tools:** `list_insights`, `project_progress` and `skill_recommendations` (all read-only) for the assistant
+  and the orchestrator. No tool accepts, dismisses or snoozes.
+
+**Real run (copy of the installed app's database, qwen2.5:7b-instruct, 2026-12-04):** the scan found the real V2.5
+bug the self check had logged (the memory-index event handler TypeError, fixed on branch `improve/764620b3`, which
+waits for the user's approval) and offered "propose a fix". The first version also suggested learning "going" and
+"hello": 13 of the 15 real tasks were conversation. Recommendations now count only requests that used a tool or
+failed, and single "-ing" words are ignored; after that it suggested nothing, which is right for this data. Asked
+"is there anything that needs my attention, and what do you suggest I do about it?", the orchestrator called
+`list_todos`, `project_progress` and `list_insights`, reported the issue with its id and asked whether to propose a
+fix, without acting. "Give me my daily briefing" returned the new briefing in under a second.

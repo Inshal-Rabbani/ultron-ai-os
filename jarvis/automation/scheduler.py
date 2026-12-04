@@ -117,6 +117,11 @@ class Scheduler:
                 continue
             try:
                 fn(json.loads(row["payload"]))
-            except Exception:
+                if row.get("failures"):
+                    self.services.store.execute("UPDATE schedules SET failures=0, last_error='' WHERE id=?",
+                                                (row["id"],))
+            except Exception as e:
                 log.exception("scheduled action %s failed", row["action"])
+                self.services.store.execute("UPDATE schedules SET failures=failures+1, last_error=? WHERE id=?",
+                                            (f"{type(e).__name__}: {e}"[:500], row["id"]))
         return len(due)

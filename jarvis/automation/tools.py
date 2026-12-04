@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
 import time
 
@@ -71,6 +72,17 @@ def briefing_text(services) -> str:
     return "\n".join(lines)
 
 
+def full_briefing(services) -> str:
+    """The V2.10 briefing (proactive engine); the basic one above if that fails for any reason."""
+    try:
+        from jarvis.proactive.engine import get_proactive
+
+        return get_proactive(services).briefing()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("full briefing failed; using the basic one")
+        return briefing_text(services)
+
+
 def register(reg: ToolRegistry) -> None:
     @tool(reg, "set_reminder", "Schedule a reminder notification (spoken if voice is on).",
           {"text": {"type": "string"}, "when": {"type": "string", "description": "e.g. 'in 10 minutes', '14:30', 'tomorrow 9:00', ISO datetime"}},
@@ -107,9 +119,10 @@ def register(reg: ToolRegistry) -> None:
         ok = ctx.services.scheduler.cancel(id)
         return ToolResult(ok, "Cancelled" if ok else "No such schedule", {}, ok if ok else None, "schedule disabled")
 
-    @tool(reg, "daily_briefing", "Produce the daily briefing (system, to-dos, reminders, projects, issues).")
+    @tool(reg, "daily_briefing", "Produce the daily briefing: today's reminders and to-dos, what needs attention, "
+          "project progress, business and paper-trading figures from records, recent warnings, suggestions.")
     def daily_briefing(ctx: ToolContext) -> ToolResult:
-        return ToolResult(True, briefing_text(ctx.services))
+        return ToolResult(True, full_briefing(ctx.services))
 
     @tool(reg, "system_status", "Current CPU, RAM, GPU/VRAM, battery.")
     def system_status(ctx: ToolContext) -> ToolResult:

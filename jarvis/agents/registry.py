@@ -24,6 +24,7 @@ BUSINESS = ["business_summary", "list_transactions", "inventory_status", "list_o
             "draft_support_reply"]   # nothing that sends, spends, approves or voids, by design
 TRADING = ["market_analysis", "run_backtest", "check_overfitting", "compare_strategies", "paper_status", "paper_order",
            "propose_paper_bot", "trading_journal", "set_price_alert", "halt_trading"]   # paper only: no live orders
+PROACTIVE = ["list_insights", "project_progress", "skill_recommendations"]   # read-only: accepting is the user's
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("orchestrator", "central orchestrator",
@@ -31,7 +32,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"],
+              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE,
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
@@ -86,8 +87,10 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               WEB + ["write_document", "search_memory", "update_project", "project_history", "add_todo"] + FILE_READ),
     AgentSpec("assistant", "personal assistant agent",
               "to-dos, reminders, schedules, daily briefings, project progress tracking",
-              "You manage the user's tasks, reminders, projects and daily briefing. Confirm times explicitly.",
-              PERSONAL + MEMORY + MONITOR + SKILLS, complexity="simple"),
+              "You manage the user's tasks, reminders, projects and daily briefing. Confirm times explicitly. "
+              "For 'what needs my attention' use list_insights, for project progress use project_progress, and "
+              "quote what they return; only the user can accept, dismiss or snooze an insight.",
+              PERSONAL + MEMORY + MONITOR + SKILLS + PROACTIVE, complexity="simple"),
     AgentSpec("memory", "memory agent",
               "remember preferences, recall project history and stored knowledge",
               "You manage long-term memory. New memories you create are proposals that the user must approve in the "
@@ -109,7 +112,7 @@ ROUTES: list[tuple[str, str]] = [
                 r"price alert|stock market|shares|nifty|sensex|overfit\w*)\b"),
     ("research", r"\b(research|compare|find out|look up|investigate|sources|latest news|what is the best)\b"),
     ("computer", r"\b(open|launch|close|click|type|window|folder|file|desktop|screenshot|browser|website|organi[sz]e|move|rename|delete)\b"),
-    ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch)\b"),
+    ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch|insights?|project progress|stalled|unfinished)\b"),
     ("memory", r"\b(remember|recall|what do you know about me|my preferences|forget)\b"),
 ]
 

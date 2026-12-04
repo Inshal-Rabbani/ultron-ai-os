@@ -185,6 +185,8 @@ def _help(orch, m):
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
         "'low stock'; the Business page has the dashboard, CSV import, inventory and opportunity estimates), the "
+        "insights ('what needs my attention?', 'how are my projects going', 'recommend skills', 'accept/dismiss/snooze "
+        "insight <id>', 'quiet hours 23:00 to 06:30', 'turn off notifications'), the "
         "trading lab, which is simulation only ('analyse BTCUSDT', 'backtest sma cross on BTCUSDT', 'compare "
         "strategies on ETHUSDT', 'paper buy $500 of BTCUSDT', 'paper status', 'halt trading'; no real orders), and "
         "'emergency stop'. With an AI provider connected (Claude API key or a local Ollama model) I can also "
