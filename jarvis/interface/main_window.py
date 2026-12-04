@@ -199,13 +199,19 @@ class MainWindow(QMainWindow):
         self.insights_page = InsightsPage(self.s)
         self.insights_page.open_page.connect(self._open_named)
         self.insights_page.prefs_changed.connect(self.j.schedule_proactive_scan)
+        from jarvis.interface.command_page import CommandPage
+
+        self.command_page = CommandPage(self.s)
+        self.command_page.open_page.connect(self._open_named)
+        self.command_page.send.connect(self._command_send)
         self.improve_page.quit_requested.connect(self._quit)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
         self.monitor_page = MonitorPage(self.s)
         self.settings_page = SettingsPage(self.s, self._voice_status)
         self.settings_page.voice_toggled.connect(self._voice_enabled_changed)
-        for name, page in [("💬  Chat", self.chat), ("💡  Insights", self.insights_page),
+        for name, page in [("🛰  Command center", self.command_page),
+                           ("💬  Chat", self.chat), ("💡  Insights", self.insights_page),
                            ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
@@ -262,13 +268,14 @@ class MainWindow(QMainWindow):
         split.addWidget(right)
         split.setSizes([880, 400])
         outer.addWidget(split, 1)
-        self._nav(0)
+        start = self.chat if self.s.settings.get("ui.start_page", "command") == "chat" else self.command_page
+        self._nav(self.stack.indexOf(start))
 
         # --- event wiring ---------------------------------------------------
         self.bridge = QtBridge(self.s.bus)
         self.bridge.event.connect(self._on_event)
         QShortcut(QKeySequence("Ctrl+Shift+Escape"), self, activated=self._estop_clicked)
-        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: (self._nav(0), self.chat.input.setFocus()))
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: (self._nav(self.stack.indexOf(self.chat)), self.chat.input.setFocus()))
         self.hotkey = GlobalHotkey(self.s.settings.get("security.emergency_hotkey", "ctrl+alt+shift+x"),
                                    lambda: self.s.security.emergency_stop("hotkey"))
         self.hotkey.start()
@@ -390,6 +397,13 @@ class MainWindow(QMainWindow):
             self.trading_page.refresh()
         elif page is self.insights_page:
             self.insights_page.refresh()
+        elif page is self.command_page:
+            self.command_page.refresh()
+
+    def _command_send(self, text: str):
+        """The command center's command line: same path as the chat box, then show the conversation."""
+        self._nav(self.stack.indexOf(self.chat))
+        self._on_send(text, False)
 
     def _open_named(self, name: str):
         """Switch to the page whose nav label contains name (used by the Insights page's actions)."""
@@ -523,7 +537,15 @@ class MainWindow(QMainWindow):
         super().keyReleaseEvent(e)
 
     # -- event handling ----------------------------------------------------------
+    _COMMAND_TOPICS = {events.TASK_UPDATED, events.AGENT_ACTIVITY, events.MEMORY_CHANGED, events.INSIGHTS_UPDATED,
+                       events.EMERGENCY_STOP, events.APPROVAL_REQUEST, events.APPROVAL_RESOLVED, events.MONITOR_ALERT,
+                       events.SECURITY_ALERT, events.PROVIDER_STATUS}
+
     def _on_event(self, topic: str, d: dict):
+        if topic in self._COMMAND_TOPICS:
+            self.command_page.schedule_refresh()
+        elif topic == events.VOICE_STATE:
+            self.command_page.set_voice(d.get("state", ""))
         if topic == events.CHAT_MESSAGE:
             self.chat.add(d["role"], d["text"], d.get("agent"), d.get("source"))
         elif topic == events.AGENT_ACTIVITY:

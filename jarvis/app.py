@@ -15,7 +15,7 @@ from jarvis.computer import files as file_tools
 from jarvis.computer import screen as screen_tools
 from jarvis.computer import shell as shell_tools
 from jarvis.computer import windows as window_tools
-from jarvis.core import events
+from jarvis.core import events, overview
 from jarvis.core.config import DATA_DIR, Settings, ensure_dirs, load_secrets
 from jarvis.core.events import EventBus
 from jarvis.core.orchestrator import Orchestrator
@@ -51,7 +51,8 @@ def build_tools(settings: Settings) -> ToolRegistry:
     selfimprove_tools.register(reg)
     business_tools.register(reg)
     proactive_tools.register(reg)
-    try:                                   # the trading lab is a separate module: its failure must not stop JARVIS
+    overview.register(reg)
+    try:                                  # the trading lab is a separate module: its failure must not stop JARVIS
         from jarvis.trading import tools as trading_tools
 
         trading_tools.register(reg)

@@ -112,7 +112,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "ui": {"start_minimized": False, "theme_accent": "#2f9bff",
            # Closing the window keeps JARVIS running in the tray (needed for clap-to-open). Quit from the tray.
-           "close_to_tray": True},
+           "close_to_tray": True,
+           "start_page": "command",        # V2.11: command | chat
+           "command_refresh_s": 5},
 }
 
 

@@ -23,6 +23,7 @@ PROTECTED = (
     "jarvis/trading/lab.py",       # emergency stop halts trading
     "jarvis/proactive/engine.py",  # only the user accepts, dismisses or snoozes; notification preferences
     "jarvis/proactive/tools.py",   # read-only proactive tools
+    "jarvis/core/overview.py",     # read-only command-center overview (no network, changes nothing)
     "tests/conftest.py",           # tests must stay offline and auto-deny nothing real
     "tests/test_security.py", "tests/test_security_audit.py", "tests/test_selfimprove.py",
     "pytest.ini", "requirements.txt", "requirements-dev.txt",   # dependency changes are made by the user

@@ -52,7 +52,7 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | **done** (`business/`: `money.py`, `ledger.py`, `analytics.py`, `planning.py`, `service.py`, `tools.py`; Business page) |
 | V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | **done**, stages A–E (`trading/`: `data.py`, `indicators.py`, `strategies.py`, `backtest.py`, `paper.py`, `lab.py`, `tools.py`; Trading page). Stage F (live) not built |
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | **done** (`proactive/`: `insights.py`, `detectors.py`, `engine.py`, `briefing.py`, `tools.py`; Insights page) |
-| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Insights, Skills, Research, Improvements, Business and Trading pages) |
+| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | **done** (`core/overview.py`, `interface/command_page.py`; Command center is the start page) |
 | V2.12 | Credentials: Windows Credential Manager via keyring, migrate `.env` secrets | 10 | planned |
 
 ## 3. Mastery stages (V2.1)
@@ -404,3 +404,40 @@ Its proposal record had been made in a scratch database, so it was deployed the 
 tag `jarvis-backup-20261204-154004`, `--no-ff` merge of the approved commit, full test suite on the merged code. The
 proposal had no regression test; one was added (it fails without the fix), and the handler's argument, which the fix
 had named `self`, was renamed `event`.
+
+## 13. How V2.11 works (command center)
+
+Module 9 asks for a PySide6 command center that prioritises function. Most of its items already had a page; what was
+missing was one place that shows all of them live. Where each item lives now:
+
+| Module 9 item | Where |
+|---|---|
+| Animated core, voice interaction, emergency stop | Left column (core orb, waveform, listening / push-to-talk, stop button), unchanged; the Command center adds SAFETY and VOICE status chips |
+| Live agent activity, activity history | Command center "Live agents" panel and the agent-activity pulse (events per 2 minutes, last hour); Agents page; activity log on the right; Audit log page |
+| Task execution monitor | "Tasks" panel (running tasks with their current step, last 24 h outcomes); Tasks page |
+| Learning progress, skill library | "Learning" panel (running sessions with stage n/6, library by mastery stage, skills to re-check); Skills page |
+| Research, business, trading dashboards | "Research", "Business" (this month from confirmed records, approvals waiting, low stock) and "Trading · paper" (last stored valuation, kill switch, bots) panels; their pages |
+| Memory explorer | "Memory" panel (approved items by domain, semantic index size, suggestions waiting); Memory page |
+| Permission controls | "Security" panel (policy per risk level, overrides, last 24 h allowed / approved / denied / flagged, approvals waiting); Permissions page |
+| System health monitoring | CPU/RAM/GPU/VRAM gauges; "Health" panel (warnings in 24 h, last self check, improvements ready, failing schedules, scheduler and monitor) |
+
+* **Overview** (`core/overview.py`): ten sections, each `{title, page, status, headline, lines}` with status
+  ok, idle, attention or warning. Each section runs separately, and a failing one shows as "Unavailable" with
+  its error while the rest still come. It only reads, with no AI and no network: paper-trading figures come from
+  `trading.db` opened read-only, using the last stored equity and its time. Takes about 5 ms on the real database.
+  The read-only `system_overview` tool and the **"overview" / "sitrep" / "command center"** command give the same
+  text in chat and by voice. The file is protected from self-modification.
+* **Page** (`interface/command_page.py`):
+  * One clickable panel per section opens that section's page.
+  * Status chips: AI core, safety armed or halted, approvals waiting, voice state, last update.
+  * A command line goes through the normal chat path, then shows the conversation.
+  * The activity pulse uses real counts; its moving scan line is decoration and carries no data.
+  * Panels refresh every `ui.command_refresh_s` (5 s), and shortly after task, agent, memory, insight, approval,
+    alert and emergency-stop events, but only while the page is visible.
+  * Panels and chips reflow to 3, 2 or 1 columns; long names wrap instead of widening the page.
+  * It is the start page. Settings → "Open on the Chat page instead" (`ui.start_page`) changes that.
+
+**Checked on a copy of the real database:** rendered off-screen at the default window size, the page is 796 logical
+pixels wide (display scaling 125%), so it uses 2 columns; maximised, it uses 3. The first render clipped the third
+column, because long unbroken text (`Jarvis._start_memory_index.<locals>`) and letter-spaced titles set a minimum
+width. Panels now take their column's width and wrap such names.

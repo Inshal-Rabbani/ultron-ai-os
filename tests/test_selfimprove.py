@@ -153,7 +153,7 @@ def test_security_code_and_tests_are_protected():
               "jarvis/agents/registry.py", "tests/conftest.py", "tests/test_security.py", "requirements.txt",
               "packaging/build.ps1", ".env", "jarvis/business/service.py", "jarvis/business/tools.py",
               "jarvis/trading/paper.py", "jarvis/trading/tools.py", "jarvis/trading/lab.py",
-              "jarvis/proactive/engine.py", "jarvis/proactive/tools.py"]:
+              "jarvis/proactive/engine.py", "jarvis/proactive/tools.py", "jarvis/core/overview.py"]:
         assert policy.protected(p), p
     assert not policy.protected("jarvis/core/commands.py") and not policy.protected("tests/test_research.py")
     why = policy.check_paths([("M", "jarvis/core/commands.py"), ("A", "tests/test_new.py"),

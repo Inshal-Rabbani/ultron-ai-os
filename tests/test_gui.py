@@ -47,7 +47,8 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 14 == len(win.nav_buttons)
+    assert win.stack.count() == 15 == len(win.nav_buttons)
+    assert win.stack.currentWidget() is win.command_page       # V2.11: the command center is the landing page
     for i in range(win.stack.count()):
         win._nav(i)
         qtbot.wait(30)
@@ -474,3 +475,64 @@ def test_insights_page_lists_acts_and_saves_preferences(win, jarvis, qtbot, monk
     assert [r["spec"] for r in s.scheduler.list() if r["action"] == "proactive_scan"] == ["1800"]
     page.tabs.setCurrentWidget(page.hist_tab)
     assert page.hist.rowCount() == 1 and page.hist.item(0, 0).text() == "done"
+
+
+def test_command_center_shows_live_state_and_navigates(win, jarvis, qtbot, monkeypatch):
+    s = jarvis.services
+    page = win.command_page
+    assert win.stack.currentWidget() is page and set(page.tiles) == {
+        "tasks", "agents", "insights", "learning", "research", "memory", "business", "trading", "health", "security"}
+    assert page.chips["SAFETY"].text().endswith("ARMED</b>") and "NONE" in page.chips["APPROVALS"].text()
+    assert page.tiles["trading"].headline.text() in ("Not used yet", "No paper accounts")   # simulation only
+
+    s.store.add_memory("likes tea", source="agent")                       # pending suggestion -> attention
+    s.activity("research", "think", "looking something up")               # -> pulse + agents panel, via the bus
+    qtbot.waitUntil(lambda: sum(page.pulse.counts) >= 1, timeout=3000)
+    assert page.tiles["memory"].status == "attention"
+    assert "await your approval" in page.tiles["memory"].body.text()
+    assert "looking something up" in page.tiles["agents"].body.text()
+    assert page.attention_count() >= 1
+
+    s.security.emergency_stop("test")                                     # EMERGENCY_STOP event -> refresh
+    try:
+        qtbot.waitUntil(lambda: "HALTED" in page.chips["SAFETY"].text(), timeout=3000)
+        assert page.tiles["security"].headline.text() == "EMERGENCY STOP ENGAGED"
+    finally:
+        s.security.reset_stop()
+
+    qtbot.mouseClick(page.tiles["memory"], Qt.LeftButton)                 # a panel opens its page
+    assert win.stack.currentWidget() is win.memory_page
+    win._nav(win.stack.indexOf(page))
+    page.tiles["trading"].open_btn.click()
+    assert win.stack.currentWidget() is win.trading_page
+
+    sent = []
+    monkeypatch.setattr(win, "_on_send", lambda text, screen: sent.append(text))
+    win._nav(win.stack.indexOf(page))
+    page.command.setText("what needs my attention?")
+    qtbot.keyClick(page.command, Qt.Key_Return)                           # the command line goes to the chat
+    assert sent == ["what needs my attention?"] and win.stack.currentWidget() is win.chat
+    assert page.command.text() == ""
+
+
+def test_start_page_setting(jarvis, qtbot, monkeypatch):
+    from jarvis.interface import main_window
+
+    monkeypatch.setattr(main_window.GlobalHotkey, "start", lambda self: None)
+    monkeypatch.setattr(main_window.GlobalHotkey, "stop", lambda self: None)
+    jarvis.settings.set("voice.clap_to_open", False, persist=False)
+    jarvis.settings.set("voice.enabled", False, persist=False)
+    jarvis.settings.set("ui.start_page", "chat", persist=False)
+    w = main_window.MainWindow(jarvis)
+    qtbot.addWidget(w)
+    try:
+        assert w.stack.currentWidget() is w.chat
+        assert w.settings_page.start_chat.isChecked()
+    finally:
+        from PySide6.QtCore import QTimer
+
+        for t in w.findChildren(QTimer):
+            t.stop()
+        w.tray.hide()
+        w.bridge.close()
+        w.deleteLater()

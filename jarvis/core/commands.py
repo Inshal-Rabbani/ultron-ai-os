@@ -82,6 +82,12 @@ def _status(orch, m):
     return _tool_task("System status", "system_status", {}, "assistant")
 
 
+@command(r"((give me |show me |show )?(an? |the )?(overview|command center|command centre|sitrep|situation report)"
+         r"|status of everything|what'?s (the status|going on) (with|across) everything)")
+def _overview(orch, m):
+    return _tool_task("Command-center overview", "system_overview", {}, "assistant")
+
+
 @command(r"((give me |what'?s )?(my |the )?(daily |morning )?briefing|good morning)")
 def _brief(orch, m):
     return _tool_task("Daily briefing", "daily_briefing", {}, "assistant")
@@ -181,7 +187,7 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), screenshots, system status, daily briefing, "
+        "I can work offline on: opening apps ('open notepad'), screenshots, system status, an overview of everything ('overview'), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
         "'low stock'; the Business page has the dashboard, CSV import, inventory and opportunity estimates), the "

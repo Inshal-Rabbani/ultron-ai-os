@@ -716,6 +716,10 @@ class SettingsPage(QWidget):
         self.tray_close.setChecked(bool(st.get("ui.close_to_tray", True)))
         self.tray_close.toggled.connect(lambda v: st.set("ui.close_to_tray", v))
         form.addRow("Window", self.tray_close)
+        self.start_chat = QCheckBox("Open on the Chat page instead of the Command center")
+        self.start_chat.setChecked(st.get("ui.start_page", "command") == "chat")
+        self.start_chat.toggled.connect(lambda v: st.set("ui.start_page", "chat" if v else "command"))
+        form.addRow("Start page", self.start_chat)
         from jarvis.core import autostart
 
         self.autostart = QCheckBox("Start JARVIS with Windows (hidden in the tray, ready for claps)")

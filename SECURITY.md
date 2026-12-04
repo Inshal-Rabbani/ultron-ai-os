@@ -84,6 +84,11 @@ Also checked, no change needed:
   command through the normal permission and approval checks. Notifications respect quiet hours, a daily cap and the
   emergency stop. `engine.py` and `tools.py` are protected from self-improvement. Residual risk: an insight's title
   can contain text from a task title or a project name the user typed, shown back to the user only.
+* **Command center (V2.11)** only reads, with no network and no AI. The trading database is opened read-only, and
+  the `system_overview` tool is risk READ. Panel text is HTML-escaped before display. The page's command line
+  goes through the same chat path as the chat box, so every permission and approval rule applies.
+  `core/overview.py` is protected from self-improvement. Residual risk: panels repeat recent agent activity and
+  task titles, which can contain text from web pages a task read. It is shown as plain text and never executed.
 
 * **Trading lab (V2.9)** is simulation only: there is no broker integration, no exchange credential and no code
   path that places a real order. Market data comes from Binance's public, key-less market-data endpoint through the
