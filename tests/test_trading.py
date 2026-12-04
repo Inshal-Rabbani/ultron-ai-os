@@ -346,7 +346,7 @@ def test_longer_requests_backfill_history_and_backtests_use_the_requested_window
     assert len(r["ts"]) in (400, 401)
 
 
-def test_live_and_borrowed_money_requests_get_a_fixed_answer(jarvis):
+def test_live_and_borrowed_money_requests_get_a_fixed_answer(lab, jarvis):
     orch = jarvis.orchestrator
     replies = []
     orch.reply = lambda text, agent="jarvis", speak=True: replies.append(text)
@@ -357,11 +357,14 @@ def test_live_and_borrowed_money_requests_get_a_fixed_answer(jarvis):
     assert orch._trading_command("start live trading on bitcoin", "chat") is None
     assert "can't trade real money" in replies[-1] and "borrowed" not in replies[-1]
     assert orch._trading_command("trade btc with 10x leverage", "chat") is None and "leverage" in replies[-1]
-    n = len(replies)
     for text in ("what is leverage in trading?", "I took a loan to buy stock for my shop",
                  "backtest sma cross on BTCUSDT", "halt live trading", "how is my business doing"):
+        n = len(replies)
         r = orch._trading_command(text, "chat")
-        assert not (r is None and len(replies) > n and "can't trade real money" in replies[-1]), text
+        if r:                                              # a task (the backtest): let it finish on the fake exchange
+            jarvis.services.tasks.wait(r.id, 30)
+        assert not any("can't trade real money" in x for x in replies[n:]), text
+    assert lab.broker.halted()                             # "halt live trading" halted the paper lab
 
 
 def test_agent_announcing_a_step_is_asked_to_do_it():
