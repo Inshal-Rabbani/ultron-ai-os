@@ -195,6 +195,26 @@ class Jarvis:
         self._schedule_business_check()
         self._schedule_trading_tick()
         self.schedule_proactive_scan()
+        self._first_proactive_scan()
+
+    def _first_proactive_scan(self, delay: float = 90.0) -> None:
+        """Scan once shortly after start, so insights don't wait for the first hourly run (same preferences)."""
+        import threading
+
+        def run():
+            try:
+                from jarvis.proactive.engine import get_proactive
+
+                eng = get_proactive(self.services)
+                if eng.cfg()["enabled"] and not self.services.security.stopped:
+                    eng.scan(notify=True)
+            except Exception:  # noqa: BLE001
+                log.exception("first proactive scan failed")
+
+        t = threading.Timer(delay, run)
+        t.daemon = True
+        t.start()
+        self._proactive_timer = t
 
     def schedule_proactive_scan(self) -> None:
         """One interval job at proactive.scan_minutes (re-created when the interval changes), none when it's off."""
@@ -279,6 +299,8 @@ class Jarvis:
                                   "They are excluded from search; delete them on the Memory page.")
 
     def shutdown(self) -> None:
+        if getattr(self, "_proactive_timer", None) is not None:
+            self._proactive_timer.cancel()
         self.audit.record("system", "shutdown")
         self.services.scheduler.stop()
         self.services.monitor.stop()

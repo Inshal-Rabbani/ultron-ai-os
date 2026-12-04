@@ -396,3 +396,16 @@ def test_app_schedules_one_scan_job(jarvis):
     jarvis.settings.set("proactive.enabled", False, persist=False)
     jarvis.schedule_proactive_scan()
     assert not [r for r in jarvis.services.scheduler.list() if r["action"] == "proactive_scan"]
+
+
+def test_first_scan_runs_soon_after_start_and_respects_the_emergency_stop(jarvis, eng):
+    jarvis.services.store.add_todo("Late", due=time.time() - 3600)
+    jarvis.services.security.emergency_stop("test")
+    jarvis._first_proactive_scan(delay=0.01)
+    jarvis._proactive_timer.join(5)
+    assert not open_titles(eng, "todos")
+    jarvis.services.security.reset_stop()
+    jarvis._first_proactive_scan(delay=0.01)
+    jarvis._proactive_timer.join(5)
+    assert open_titles(eng, "todos") == ["1 overdue to-do(s)"]
+    assert jarvis.replies and "overdue" in jarvis.replies[-1]["text"]       # notified per the preferences
