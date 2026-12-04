@@ -209,6 +209,21 @@ def _call_llm(fn, handle: "TaskHandle", services: "Services", agent: str, attemp
                 _t.sleep(0.1)
 
 
+CONTINUE_NUDGE = ("Do that step now with your tools instead of describing it. When everything is done, give the "
+                  "final answer (or ask the user, if you genuinely need their decision).")
+_MORE_WORK = re.compile(r"\b(?:I'?ll|I will|I am going to|I'?m going to|let me|let's|let us|next,? I)\s+(?:now\s+|then\s+)?"
+                        r"(?:proceed|continue|move on|go ahead|start|run|compare|check|fetch|look|analy[sz]e|do|perform"
+                        r"|backtest|evaluate|search|research|open|read|get)\b", re.I)
+
+
+def announces_more_work(text: str | None) -> bool:
+    """True when a reply ends by promising a further step (and isn't a question for the user)."""
+    tail = (text or "").strip()[-300:].replace("’", "'")
+    if not tail or tail.endswith("?"):
+        return False
+    return bool(_MORE_WORK.search(tail))
+
+
 def _extract_plan(text: str) -> list[str]:
     return [m.group(1).strip() for m in re.finditer(r"^\s*\d+[.)]\s+(.+)$", text or "", re.M)][:8]
 
@@ -236,8 +251,16 @@ def run_agent(services: "Services", spec: AgentSpec, objective: str, handle: "Ta
         if plan:
             handle.set_plan(plan)
     final_text = result.text
+    nudges = 0
     for _ in range(max_iter):
         handle.check()
+        if not result.tool_calls and nudges < 2 and announces_more_work(result.text):
+            # small local models often describe the next step and stop; ask once or twice for the step itself
+            nudges += 1
+            services.activity(spec.name, "say", (result.text or "")[:500], handle.task.id)
+            result = _call_llm(lambda: session.send(CONTINUE_NUDGE), handle, services, spec.name)
+            final_text = result.text or final_text
+            continue
         if not result.tool_calls:
             break
         if result.text:

@@ -46,6 +46,8 @@ DEFAULTS: dict[str, Any] = {
     # (read-only). Code changes are only developed when asked, and only deployed with your approval.
     "selfimprove": {"repo": "", "auto_check": True, "check_online": True, "max_repairs": 1},
     "business": {"daily_check": True},
+    # V2.9 trading lab: research and PAPER trading only (no broker, no live orders). tick = bots, limits, alerts.
+    "trading": {"tick_seconds": 300},
     # Self-learning: skills (steps that worked), lessons (reflection after each task) and facts you state.
     # Learned text is advice only; approvals still apply. See jarvis/core/learning.py.
     "learning": {"enabled": True, "reflect": True,

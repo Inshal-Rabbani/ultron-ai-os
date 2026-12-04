@@ -49,6 +49,12 @@ def build_tools(settings: Settings) -> ToolRegistry:
     research_tools.register(reg)
     selfimprove_tools.register(reg)
     business_tools.register(reg)
+    try:                                   # the trading lab is a separate module: its failure must not stop JARVIS
+        from jarvis.trading import tools as trading_tools
+
+        trading_tools.register(reg)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("trading lab tools unavailable")
     return reg
 
 
@@ -148,6 +154,18 @@ class Jarvis:
 
         sched.register_action("business_check", business_check)
 
+        def trading_tick(payload: dict) -> None:   # paper bots, loss limits, price alerts (no real orders exist)
+            if not (self.services.extras.get("trading_lab") or self._trading_active()):
+                return
+            try:
+                from jarvis.trading.lab import get_lab
+
+                get_lab(self.services).broker.tick()
+            except Exception:
+                log.exception("trading tick failed")
+
+        sched.register_action("trading_tick", trading_tick)
+
     def start(self) -> None:
         self.audit.record("system", "startup")
         self.services.scheduler.start()
@@ -164,6 +182,32 @@ class Jarvis:
         self._start_memory_index()
         self._schedule_self_check()
         self._schedule_business_check()
+        self._schedule_trading_tick()
+
+    def _trading_active(self) -> bool:
+        """True if the lab has bots or alerts (checked without opening it when its database doesn't exist)."""
+        from pathlib import Path
+
+        path = str(getattr(self.store, "path", ":memory:"))
+        if path == ":memory:" or not Path(path).with_name("trading.db").exists():
+            return False
+        import sqlite3
+
+        try:
+            con = sqlite3.connect(Path(path).with_name("trading.db"))
+            try:
+                n = con.execute("SELECT (SELECT COUNT(*) FROM bots WHERE enabled=1) + (SELECT COUNT(*) FROM alerts "
+                                "WHERE active=1) + (SELECT COUNT(*) FROM paper_positions)").fetchone()[0]
+            finally:
+                con.close()
+            return n > 0
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _schedule_trading_tick(self) -> None:
+        sched = self.services.scheduler
+        if not [r for r in sched.list() if r["action"] == "trading_tick"]:
+            sched.every(int(self.settings.get("trading.tick_seconds", 300)), "trading_tick", {})
 
     def _schedule_business_check(self) -> None:
         sched = self.services.scheduler

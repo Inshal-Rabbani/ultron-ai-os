@@ -22,6 +22,8 @@ SELFIMPROVE = ["self_health_report", "list_improvements", "propose_improvement"]
 BUSINESS = ["business_summary", "list_transactions", "inventory_status", "list_opportunities", "propose_transaction",
             "evaluate_opportunity", "suggest_opportunity_risks", "plan_experiment", "business_research",
             "draft_support_reply"]   # nothing that sends, spends, approves or voids, by design
+TRADING = ["market_analysis", "run_backtest", "check_overfitting", "compare_strategies", "paper_status", "paper_order",
+           "propose_paper_bot", "trading_journal", "set_price_alert", "halt_trading"]   # paper only: no live orders
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("orchestrator", "central orchestrator",
@@ -29,7 +31,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4],
+              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"],
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
@@ -64,6 +66,18 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "publish, post, message customers, buy, or spend money: tell the user what to do instead.",
               BUSINESS + WEB + ["write_document", "search_memory", "list_projects", "update_project", "project_history"]
               + FILE_READ + SKILLS[:3] + RESEARCH[1:]),
+    AgentSpec("trading", "trading research agent",
+              "markets, technical indicators, strategy backtests, overfitting checks, paper trading, price alerts",
+              "You are a careful quantitative researcher in a SIMULATION lab. Use market_analysis for current data, "
+              "run_backtest / compare_strategies / check_overfitting to evaluate ideas, and paper_status for the "
+              "paper account. Quote numbers exactly as the tools return them, always alongside the drawdown, costs and "
+              "the buy-and-hold comparison, and say when a sample is too short. Never promise or predict profits, "
+              "never suggest borrowing, leverage or increasing risk to recover losses, and prefer risk-adjusted "
+              "results (Sharpe, drawdown) to raw returns. Paper orders need a reason; bots you propose stay stopped "
+              "until the user starts them. There is no live trading: if asked to trade real money, say it is not "
+              "available and that the user's own broker is the place for that. For fundamentals or news use "
+              "research_report and cite sources.",
+              TRADING + WEB + ["write_document", "search_memory"] + RESEARCH + SKILLS[:3]),
     AgentSpec("content", "content creation agent",
               "YouTube/video topics, scripts, titles, descriptions, thumbnails ideas, publishing packages",
               "You are a YouTube content strategist and scriptwriter. Research topics and trends, write scripts with "
@@ -90,6 +104,9 @@ ROUTES: list[tuple[str, str]] = [
     ("engineer", r"\b(code|python|debug|bug|function|unit test|pytest|program|compile|refactor|traceback)\b|\b(python|powershell|bash) script\b"),
     ("content", r"\b(youtube|video|script for|thumbnail|channel|vlog|shorts|title ideas|tiktok|subscribers)\b"),
     ("business", r"\b(business|e-?commerce|shopify|marketing|campaign|revenue|profit|startup|competitor|pricing|sales|ledger|inventory|stock levels?|expenses?|invoices?|customer support|opportunit(?:y|ies))\b"),
+    ("trading", r"\b(trading|trade|backtest\w*|paper (?:account|trad\w*|orders?)|crypto\w*|bitcoin|btc\w*|eth(?:ereum|usdt)?|"
+                r"rsi|macd|bollinger|moving averages?|candles?|indicators?|strateg(?:y|ies)|portfolio|drawdown|sharpe|"
+                r"price alert|stock market|shares|nifty|sensex|overfit\w*)\b"),
     ("research", r"\b(research|compare|find out|look up|investigate|sources|latest news|what is the best)\b"),
     ("computer", r"\b(open|launch|close|click|type|window|folder|file|desktop|screenshot|browser|website|organi[sz]e|move|rename|delete)\b"),
     ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch)\b"),

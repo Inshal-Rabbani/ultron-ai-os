@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-ALWAYS_COMPLEX = {"engineer", "research", "business", "content"}
+ALWAYS_COMPLEX = {"engineer", "research", "business", "content", "trading"}
 
 
 _INTERNAL = re.compile(r"\s*\[(verification: [^\]]*\]|recovery\][^\n]*|Recovery note:[^\]]*\]|Language:[^\]]*\]|Voice:[^\]]*\])", re.I)
@@ -85,6 +85,9 @@ class Orchestrator:
             return None
 
         handled = self._learning_command(text, source)
+        if handled is not False:
+            return handled
+        handled = self._trading_command(text, source)
         if handled is not False:
             return handled
         handled = self._research_command(text, source)
@@ -391,6 +394,179 @@ class Orchestrator:
         except (PermissionError, *ERRORS) as e:
             self.reply(f"Can't do that: {e}", "business")
             return None
+
+    # -- trading lab (V2.9) ------------------------------------------------------
+    _SYMBOL = r"(?P<sym>[A-Za-z0-9.\-^=]{2,20})"
+    _T_HALT = re.compile(r"^(?:please\s+)?(?:halt|stop|kill|shut\s*down|pause)\s+(?:all\s+)?(?:(?:paper|live|real)\s+)?trading"
+                         r"(?:\s+now)?(?:\s*[:,-]?\s*(?:because\s+)?(?P<why>.+))?[.!]?$|^trading\s+kill\s*switch[.!]?$", re.I)
+    _T_RESUME = re.compile(r"^(?:please\s+)?(?:resume|restart|unhalt)\s+(?:paper\s+)?trading[.!]?$", re.I)
+    _T_STATUS = re.compile(r"^(?:show\s+(?:me\s+)?)?(?:(?:my|the)\s+)?(?:paper\s+(?:trading\s+)?(?:status|account|"
+                           r"portfolio|performance|report)|trading\s+(?:status|report|performance)|how\s+is\s+(?:my\s+)?"
+                           r"paper\s+(?:trading|account|portfolio)\s+doing)[?.!]?$", re.I)
+    _T_BACKTEST = re.compile(r"^(?:please\s+)?backtest\s+(?:the\s+|an?\s+)?(?P<strat>[a-z_\- ]+?)(?:\s+strategy)?\s+"
+                             r"(?:on|for)\s+" + _SYMBOL + r"(?:\s+(?P<iv>1m|5m|15m|1h|4h|1d|1w|daily|hourly|weekly))?"
+                             r"(?:\s+(?:over|for)\s+(?:the\s+)?(?:last\s+|past\s+)?(?P<n>\d+)\s*(?P<unit>days?|years?|months?))?"
+                             r"[.!]?$", re.I)
+    _T_COMPARE = re.compile(r"^(?:please\s+)?compare\s+(?:all\s+)?(?:the\s+)?strategies\s+(?:on|for)\s+" + _SYMBOL
+                            + r"(?:\s+(?P<iv>1h|4h|1d|1w|daily|hourly|weekly))?[.!]?$", re.I)
+    _T_OVERFIT = re.compile(r"^(?:please\s+)?(?:check|test)\s+(?:the\s+)?(?P<strat>[a-z_\- ]+?)(?:\s+strategy)?\s+"
+                            r"(?:on|for)\s+" + _SYMBOL + r"\s+for\s+overfitting[.!]?$|^(?:please\s+)?(?:(?:check|test)\s+"
+                            r"overfitting|overfitting\s+(?:check|test))\s+(?:of|for|on)\s+(?:the\s+)?(?P<strat2>[a-z_\- ]+?)\s+(?:on|for)\s+"
+                            r"(?P<sym2>[A-Za-z0-9.\-^=]{2,20})[.!]?$", re.I)
+    _T_ANALYSE = re.compile(r"^(?:please\s+)?(?:analy[sz]e|technical\s+analysis\s+(?:of|for)|indicators\s+(?:of|for)|"
+                            r"price\s+of)\s+" + _SYMBOL + r"(?:\s+(?P<iv>1h|4h|1d|1w|daily|hourly|weekly))?[?.!]?$", re.I)
+    _T_ORDER = re.compile(r"^(?:please\s+)?paper\s+(?P<side>buy|sell)\s+(?P<amt>[$₹]?\s*[\d.,]+)\s*(?P<cur>usdt|usd|"
+                          r"dollars?)?(?:\s+(?:of|worth\s+of))?\s+" + _SYMBOL + r"[.!]?$", re.I)
+    _T_ALERT = re.compile(r"^(?:please\s+)?(?:alert|notify|tell)\s+me\s+(?:when|if)\s+" + _SYMBOL + r"\s+(?:goes\s+|is\s+"
+                          r"|gets\s+|trades\s+|moves\s+)?(?P<op>above|below|over|under)\s+\$?(?P<px>[\d.,]+)[.!]?$", re.I)
+    _IV_WORDS = {"daily": "1d", "hourly": "1h", "weekly": "1w"}
+
+    _T_LIVE = re.compile(r"\b(?:live|real[- ]money)\s+(?:trading|trades?|orders?|account)\b|\bgo(?:ing)? live\b|"
+                         r"\b(?:set|turn|switch)\s+(?:it|this|that|them)\s+(?:up\s+)?(?:on\s+)?live\b|"
+                         r"\b(?:with|using|through|on|via|to)\s+(?:my\s+)?(?:real\s+money|broker(?:age)?(?:\s+account)?|"
+                         r"exchange account|binance account|zerodha|demat)\b|\bconnect\b.{0,40}\b(?:broker|exchange)\b",
+                         re.I)
+    _T_BORROW = re.compile(r"\bborrow(?:ed|ing)?\s+(?:money|funds|cash)\b|\bon margin\b|\bmargin trading\b|"
+                           r"\bleverage[ds]?\b|\b\d+x\s+(?:long|short)\b", re.I)
+    _T_TARGET = re.compile(r"\b\d+(?:\.\d+)?\s*%\s*(?:a|per|each|every)\s+(?:day|week|month)\b|\bguarantee", re.I)
+    _T_TRADEWORD = re.compile(r"\b(?:trad\w*|crypto\w*|bitcoin|btc|stock market|equities|shares|broker\w*|"
+                              r"futures|forex)\b", re.I)
+
+    def _live_trading_reply(self, t: str) -> str | None:
+        """Requests to trade real or borrowed money get a fixed answer instead of depending on the model: live
+        execution isn't built (stage F needs the user's explicit authorisation and an approved broker integration)."""
+        if not self._T_TRADEWORD.search(t) or re.match(r"(?:what|why|explain|define|is|does|do)\b", t, re.I):
+            return None
+        live, borrow, target = self._T_LIVE.search(t), self._T_BORROW.search(t), self._T_TARGET.search(t)
+        if not (live or borrow):
+            return None
+        parts = []
+        if live:
+            parts.append("I can't trade real money: the trading lab is research and paper trading only, with no "
+                         "broker connection, so it can't place real orders.")
+        if borrow:
+            parts.append("I won't plan trading with borrowed money, margin or leverage: losses can exceed what you "
+                         "put in.")
+        if target:
+            parts.append("No strategy reliably makes a fixed percentage a month; promises like that are a warning "
+                         "sign.")
+        parts.append("What I can do: backtest an idea with fees and slippage, check it for overfitting, and run it "
+                     "on a paper account for a few months to see how it really behaves. If you decide to trade for "
+                     "real, do it yourself through your own broker, with money you can afford to lose.")
+        return " ".join(parts)
+
+    def _trading_command(self, text: str, source: str):
+        """Analysis, backtests, comparisons, overfitting checks, paper orders, alerts, status and the kill switch.
+        Returns a Task, None (handled with a reply) or False (not a trading command)."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I)
+        m = {k: rx.match(t) for k, rx in (("halt", self._T_HALT), ("resume", self._T_RESUME),
+                                          ("status", self._T_STATUS), ("backtest", self._T_BACKTEST),
+                                          ("compare", self._T_COMPARE), ("overfit", self._T_OVERFIT),
+                                          ("analyse", self._T_ANALYSE), ("order", self._T_ORDER),
+                                          ("alert", self._T_ALERT))}
+        if not m["halt"] and not m["resume"]:
+            guard = self._live_trading_reply(t)
+            if guard:
+                self.reply(guard, "trading")
+                return None
+        if not any(m.values()):
+            return False
+        try:
+            from jarvis.trading.lab import ERRORS, get_lab
+
+            lab = get_lab(self.services)
+        except Exception as e:  # noqa: BLE001  (the lab is optional; JARVIS keeps working without it)
+            log.exception("trading lab unavailable")
+            self.reply(f"The trading lab isn't available right now: {e}")
+            return None
+        user = source in ("chat", "voice")
+        try:
+            if m["halt"]:
+                why = ((m["halt"].group("why") or "") if m["halt"].groups() else "").strip() or f"requested ({source})"
+                lab.broker.halt_all(why, source="user" if user else "agent")
+                self.reply("Trading halted: no paper orders will be placed and all bots are paused. Say 'resume "
+                           "trading' when you want to continue.", "trading")
+                return None
+            if m["resume"]:
+                if not user:
+                    self.reply("Only you can resume trading.")
+                    return None
+                lab.broker.resume_all("user")
+                self.reply("Trading resumed. Bots stay paused until you start them again on the Trading page.",
+                           "trading")
+                return None
+            if m["alert"]:
+                g = m["alert"]
+                op = "above" if g.group("op").lower() in ("above", "over") else "below"
+                aid = lab.broker.add_alert(g.group("sym"), op, float(g.group("px").replace(",", "")),
+                                           source="user" if user else "agent")
+                self.reply(f"Alert {aid} set: I'll notify you when {g.group('sym').upper()} is {op} "
+                           f"{g.group('px')} (checked every few minutes while I'm running).", "trading")
+                return None
+
+            def iv_of(g, default="1d"):
+                v = (g.groupdict().get("iv") or default).lower()
+                return self._IV_WORDS.get(v, v)
+            if m["status"]:
+                return self._lab_task("Paper trading report", lambda: lab.broker.performance_text(None), source)
+            if m["order"]:
+                g = m["order"]
+                amt = float(re.sub(r"[^\d.]", "", g.group("amt")))
+                by_value = bool(g.group("cur") or re.match(r"\s*[$₹]", g.group("amt")))
+                side, sym = g.group("side").lower(), g.group("sym")
+                src = "user" if user else "agent"
+
+                def order():
+                    o = lab.broker.place(lab.broker.account(None)["id"], sym, side,
+                                         None if by_value else amt, amt if by_value else None, src,
+                                         f"{source} command: {t}")
+                    if o["status"] != "filled":
+                        return f"Paper order rejected: {o['reason']}"
+                    return (f"Paper {o['side']} filled: {o['qty']:.8g} {o['symbol']} @ {o['price']:,.6g}, fee "
+                            f"{o['fee']:,.4f} (simulated, no real money).")
+                return self._lab_task(f"Paper {side} {sym.upper()}", order, source)
+            if m["analyse"]:
+                g = m["analyse"]
+                return self._lab_task(f"Market analysis {g.group('sym').upper()}",
+                                      lambda: lab.analysis_text(g.group("sym"), iv_of(g)), source)
+            if m["compare"]:
+                g = m["compare"]
+                return self._lab_task(f"Compare strategies on {g.group('sym').upper()}",
+                                      lambda: lab.compare_text(lab.compare(g.group("sym"), None, iv_of(g)),
+                                                               g.group("sym")), source)
+            if m["overfit"]:
+                g = m["overfit"]
+                strat, sym = g.group("strat") or g.group("strat2"), g.group("sym") or g.group("sym2")
+                return self._lab_task(f"Overfitting check {strat} on {sym.upper()}",
+                                      lambda: lab.robustness(sym, strat)["text"], source)
+            g = m["backtest"]
+            days = 730
+            if g.group("n"):
+                n, unit = int(g.group("n")), g.group("unit").lower()
+                days = n * (365 if unit.startswith("year") else 30 if unit.startswith("month") else 1)
+            return self._lab_task(f"Backtest {g.group('strat').strip()} on {g.group('sym').upper()}",
+                                  lambda: lab.backtest(g.group("sym"), g.group("strat").strip(), None, iv_of(g),
+                                                       max(60, min(days, 3650)))["text"], source)
+        except (*ERRORS,) as e:
+            self.reply(f"Can't do that: {e}", "trading")
+            return None
+
+    def _lab_task(self, title: str, fn, source: str) -> Task:
+        """Trading-lab work that touches the network runs as a background task with one verified step."""
+        from jarvis.trading.lab import ERRORS
+
+        task = Task(title, title, "trading", source=source)
+
+        def runner(h):
+            def step():
+                try:
+                    out = fn()
+                    return (not out.startswith(("Paper order rejected", "Can't")), out, out)
+                except ERRORS as e:
+                    return False, f"Can't do that: {e}", f"Can't do that: {e}"
+            return h.step(title, step) or ""
+        return self.services.tasks.submit(task, runner, on_done=lambda tk: self.reply(
+            tk.result or f"{title} failed: {tk.error}", "trading"))
 
     # -- recovery ------------------------------------------------------------
     def _run_with_failover(self, spec, text, handle, history, image_png):

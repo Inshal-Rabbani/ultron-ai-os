@@ -208,3 +208,29 @@ def test_compound_requests_go_to_ai(jarvis):
     assert safe_match(jarvis.orchestrator, "add todo: edit video") is not None
     assert safe_match(jarvis.orchestrator, "Add a to-do to edit my video, then list my open to-dos") is None
     assert safe_match(jarvis.orchestrator, "emergency stop") is not None
+
+
+def test_agent_that_only_announces_a_step_is_asked_to_do_it(jarvis):
+    prov = FakeProvider([[
+        TurnResult("1. Add the to-do\n2. Confirm\n\nI'll proceed with step 1 now.", []),
+        TurnResult("", [ToolCall("c1", "add_todo", {"title": "buy milk"})]),
+        TurnResult("Added and verified.", []),
+    ]])
+    jarvis.services.router = FakeRouter(prov)
+    task = Task("todo", agent="assistant")
+    out = {}
+    jarvis.services.tasks.submit(task, lambda h: out.setdefault(
+        "text", run_agent(jarvis.services, AGENTS["assistant"], "add buy milk", h)))
+    t = jarvis.services.tasks.wait(task.id, 10)
+    assert t.status == COMPLETED and [s.tool for s in t.steps] == ["add_todo"]
+    assert out["text"] == "Added and verified." and jarvis.store.list_todos()[0]["title"] == "buy milk"
+
+
+def test_agent_nudges_are_bounded(jarvis):
+    prov = FakeProvider([[TurnResult("Let me check that.", []), TurnResult("Let me check that.", []),
+                          TurnResult("Let me check that.", [])]])
+    jarvis.services.router = FakeRouter(prov)
+    task = Task("x", agent="assistant")
+    jarvis.services.tasks.submit(task, lambda h: run_agent(jarvis.services, AGENTS["assistant"], "x", h))
+    t = jarvis.services.tasks.wait(task.id, 10)
+    assert t.status == COMPLETED and prov.sessions[0].script == []      # 1 answer + 2 nudges, then it stops

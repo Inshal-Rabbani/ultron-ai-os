@@ -185,6 +185,15 @@ class MainWindow(QMainWindow):
         from jarvis.interface.business_page import BusinessPage
 
         self.business_page = BusinessPage(self.s)
+        try:                       # the trading lab is a separate module: if it fails, the rest of the app still runs
+            from jarvis.interface.trading_page import TradingPage
+
+            self.trading_page = TradingPage(self.s)
+        except Exception as e:  # noqa: BLE001
+            import logging
+
+            logging.getLogger(__name__).exception("trading page unavailable")
+            self.trading_page = QLabel(f"The trading lab could not start: {e}")
         self.improve_page.quit_requested.connect(self._quit)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
@@ -195,6 +204,7 @@ class MainWindow(QMainWindow):
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
                            ("💼  Business", self.business_page),
+                           ("📈  Trading", self.trading_page),
                            ("🛠  Improvements", self.improve_page),
                            ("📡  Monitor", self.monitor_page),
                            ("🛡  Permissions", self.perm_page),
@@ -369,6 +379,8 @@ class MainWindow(QMainWindow):
             self.improve_page.refresh()
         elif page is self.business_page:
             self.business_page.refresh()
+        elif page is self.trading_page and hasattr(page, "refresh"):
+            self.trading_page.refresh()
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)

@@ -76,6 +76,17 @@ Also checked, no change needed:
   records a wrong confirmed entry. The reply repeats the exact entry with its id and how to void it, and voids are
   kept in the history.
 
+* **Trading lab (V2.9)** is simulation only: there is no broker integration, no exchange credential and no code
+  path that places a real order. Market data comes from Binance's public, key-less market-data endpoint through the
+  same SSRF-guarded client as other web requests, or from the user's CSV files. Paper orders from agents pass the
+  same risk checks as the user's (position, open positions, orders per day, daily and total loss, price age and
+  deviation from the last candle) and are journaled and audited with their source. Agent-proposed bots are created
+  stopped. Halting is open to anyone (and the emergency stop halts trading); resuming, starting bots and changing
+  limits are user-only (`source` must be chat or voice, or the UI). Requests to trade real or borrowed money get a
+  fixed answer from the orchestrator instead of a model answer. `paper.py`, `tools.py` and `lab.py` are protected from
+  self-improvement. Residual risk: a backtest or paper result can still be misread as a forecast; every result is
+  labelled as simulated and the report refuses to judge short samples.
+
 ## Reporting and operations
 
 * Emergency stop: the UI button, `Ctrl+Shift+Esc` in the app, the global `Ctrl+Alt+Shift+X`, the tray menu, or say "emergency stop".

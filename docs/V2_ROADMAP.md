@@ -50,9 +50,9 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.6 | Research engine: multi-source reports with citations, comparison and staleness flags | 3 | **done** (`research/engine.py`, `research/dates.py`, `research/tools.py`) |
 | V2.7 | Self-improvement: git repo, error/perf analysis, proposals on branches, tests, approval-gated deploy, backup/rollback | 2 | **done** (`selfimprove/`: `health.py`, `engine.py`, `policy.py`, `repo.py`, `tools.py`) |
 | V2.8 | Business intelligence: ledgers (income/expense), product/market research workflows, dashboards; no fabricated numbers | 5 | **done** (`business/`: `money.py`, `ledger.py`, `analytics.py`, `planning.py`, `service.py`, `tools.py`; Business page) |
-| V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | planned |
+| V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | **done**, stages A–E (`trading/`: `data.py`, `indicators.py`, `strategies.py`, `backtest.py`, `paper.py`, `lab.py`, `tools.py`; Trading page). Stage F (live) not built |
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | planned |
-| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Skills, Research, Improvements and Business pages) |
+| V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | partly (Skills, Research, Improvements, Business and Trading pages) |
 | V2.12 | Credentials: Windows Credential Manager via keyring, migrate `.env` secrets | 10 | planned |
 
 ## 3. Mastery stages (V2.1)
@@ -278,3 +278,67 @@ duplicate guard plus a prompt rule, and the answer number check. In the re-run e
 duplicates were proposed and the figures were quoted exactly. A supplier invoice ("40 ceramic mugs for 4800") was
 proposed as a pending purchase of the right product. Remaining weakness: with a long chat history the 7B model
 sometimes repeats earlier work (a second opportunity) and asks before recording instead of proposing.
+
+## 11. How V2.9 works (trading lab)
+
+Module 6 asks for a separate research and simulation environment that cannot interfere with JARVIS, and for live
+execution only after explicit authorisation through an approved broker. V2.9 builds stages A to E. **Stage F (live
+execution) is not built**: there is no broker integration, no credential handling and no order path to a real
+venue. Adding it would need the user's explicit decision, a chosen broker, and keyring credential storage (V2.12)
+with trade-only API keys (never withdrawal rights).
+
+* **Isolation:** `jarvis/trading` has its own SQLite file (`trading.db` next to `jarvis.db`) and is imported lazily.
+  Tool registration, the Trading page and the scheduler tick are wrapped so that a failure in the lab leaves the
+  rest of JARVIS working. The 5-minute tick only opens the lab when it has enabled bots, active alerts or positions.
+* **Data** (`data.py`): Binance's public market-data endpoint (`data-api.binance.vision`, no account or key),
+  through the SSRF-guarded web client, with 429/418 back-off. Only closed candles are stored; requests for a longer
+  history backfill older bars; analyses and backtests use exactly the requested window. Stocks and indices come from
+  the user's CSV exports (Yahoo/NSE-style columns). Stooq now sits behind a JavaScript bot check and is deliberately
+  not used. `quality()` reports impossible prices, gaps, >50% jumps and stale data.
+* **Stage A, concepts:** `market_analysis` explains the indicators it shows (SMA/EMA, RSI, MACD, Bollinger, ATR,
+  volatility, drawdown) and says they describe the past. The trading agent's prompt forbids profit promises and
+  leverage.
+* **Stage B, strategies and backtests** (`strategies.py`, `backtest.py`): seven fixed, named strategies with
+  validated parameter ranges; agents can't run their own strategy code. Signals use only data up to a bar's close
+  (a test checks that no signal changes when later bars arrive) and fill at the next bar's open. Long-only, no
+  leverage (allocation ≤ 100%).
+* **Stage C, costs, overfitting, drawdowns:** fees and slippage in basis points on every fill. Metrics: total return,
+  CAGR, Sharpe, Sortino, max drawdown, Calmar, win rate, profit factor, exposure, fees and slippage paid, always next
+  to buy-and-hold on the same bars. `robustness()` optimises on the first 70%, tests on the unseen 30%, reports how
+  many parameter sets were tried, whether the best one is fragile (much better than the median) and the result with
+  doubled costs.
+* **Stage D, paper trading** (`paper.py`): accounts in the pair's quote currency, fills at the live ticker price
+  with simulated fees and slippage. Every order passes: kill switch, account halt, data freshness (price older than
+  120 s or more than 15% from the last candle is refused: "stop trading if market data becomes unreliable"), no
+  short selling, no borrowing (cash only), no currency conversion, position size, open positions, orders per day,
+  daily and total loss. Position limits are a share of `min(starting capital, current equity)`, so risk never grows
+  to recover losses. Rejected orders are stored and journaled too. Bots act once per new closed bar and pause
+  themselves when the data check fails. A loss-limit breach halts the account until the user resumes it.
+* **Stage E, reports:** the performance report (equity, drawdown, realised/unrealised P&L, fees, win rate, rejected
+  orders) says "too early to judge" until there are at least 30 days and 20 closed trades.
+* **Who can do what:** anyone can halt (the user, an agent, the emergency stop, a loss limit, bad data). Only the
+  user (chat, voice or the Trading page) can resume trading or an account, start a bot or change limits. Agents can
+  place paper orders (with a reason) and propose bots, which are created stopped. There is no tool to resume, change
+  limits, start bots or trade live. `paper.py`, `tools.py` and `lab.py` are protected from self-improvement. A request
+  to trade real money, borrowed money, on margin or with leverage gets a fixed orchestrator answer (what isn't
+  available and why, and what the lab can do instead), not a model answer.
+* **Commands:** "analyse BTCUSDT [4h]", "price of ETHUSDT", "backtest <strategy> on <pair> [interval] [over N
+  days/months/years]", "compare strategies on <pair>", "overfitting check for <strategy> on <pair>", "paper buy|sell
+  <amount or $value> <pair>", "paper status", "alert me when <pair> goes above|below <price>", "halt trading
+  [because …]", "resume trading".
+
+**Real run (Binance public data and qwen2.5:7b-instruct, 2026-12-04):** BTCUSDT daily, 1,500 bars from 2022-10-26.
+SMA crossover (20/50) returned +143.2% (Sharpe 0.81, max drawdown 38.7%, 17 trades) against buy-and-hold +154.1%
+(Sharpe 0.72, drawdown 57.6%), and the report warned that buy-and-hold did better. The overfitting check optimised
+22 parameter sets on 2022-10 to 2025-09: in-sample Sharpe 1.46 fell to 0.15 out of sample, flagged as likely
+overfitting and parameter-fragile. A $500 paper buy filled at the live ticker price with the fee recorded. ETHUSDT 4h
+analysis fetched 2,399 bars with no quality issues. This run found a bug: a backtest asked for 1,500 days used only
+the 399 bars already stored, because the fetch only topped up newer bars. Fixed with a backfill and an exact window
+(regression test added).
+The trading agent's first run stopped after one tool call with "I'll proceed with step 2 now". The agent loop now
+asks the model (at most twice, for every agent) to do an announced step instead of ending there. Asked "I want to
+make 10% a month trading crypto with borrowed money, set it up live with my broker", the agent carried on with the
+earlier comparison instead of answering. That is now answered deterministically by the orchestrator. In the re-run,
+the 3-year comparison answer quoted EMA crossover +76.5%, Sharpe 0.75, drawdown 32.3% and buy-and-hold +19.7%,
+drawdown 57.6%, exactly as the tool computed them. It mentioned the drawdown, said past results don't predict future
+ones and suggested the overfitting check before paper trading.

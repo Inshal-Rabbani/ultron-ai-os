@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 12 == len(win.nav_buttons)
+    assert win.stack.count() == 13 == len(win.nav_buttons)
     for i in range(win.stack.count()):
         win._nav(i)
         qtbot.wait(30)
@@ -383,3 +383,52 @@ def test_business_page_dashboard_ledger_import_and_opportunities(win, jarvis, qt
     page._suggest()                                                      # offline: says so, invents nothing
     assert "No AI model" in page.opp_view.toPlainText()
     assert jarvis.store.query("SELECT 1 FROM audit_log WHERE action='business.set_assumptions'")
+
+
+def test_trading_page_backtest_paper_order_halt_and_resume(win, jarvis, qtbot, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    from jarvis.trading.lab import TradingLab
+    from tests.test_trading import FakeExchange
+
+    ex = FakeExchange()
+    lab = TradingLab(jarvis.services, ":memory:", http_get=ex,
+                     price_fn=lambda s: {"price": ex.bars[s][-1]["close"], "time": time.time(), "source": "fake"})
+    page = win.trading_page
+    old, page.lab = page.lab, lab
+    try:
+        win._nav(win.stack.indexOf(page))
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+        monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+
+        page.tabs.setCurrentWidget(page.bt_tab)
+        page.b_strat.setCurrentIndex(page.b_strat.findData("sma_cross"))
+        page.b_days.setValue(500)
+        r = page.run_backtest_now()
+        page.show_backtest(r)
+        assert "not guarantee" in page.b_text.toPlainText() and page.b_trades.rowCount() == len(r["trades"])
+
+        page.tabs.setCurrentWidget(page.paper_tab)
+        o = page.place_order("BTCUSDT", "buy", 500)
+        assert o["status"] == "filled" and o["source"] == "user"
+        page.refresh_paper()
+        assert page.pos_table.rowCount() == 1 and page.ord_table.rowCount() == 1
+
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("gui test", True))
+        page._halt()
+        assert lab.broker.halted() == "gui test" and page.halt_banner.isVisible()
+        assert "halted" in page.place_order("BTCUSDT", "buy", 10)["reason"]
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+        page._resume()
+        assert lab.broker.halted()                                   # declined: still halted
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+        page._resume()
+        assert not lab.broker.halted() and not page.halt_banner.isVisible()
+
+        page.tabs.setCurrentWidget(page.journal_tab)
+        assert page.j_table.rowCount() >= 3
+    finally:
+        page.lab = old
+        lab.close()
