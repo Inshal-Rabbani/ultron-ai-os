@@ -276,3 +276,22 @@ def test_agent_prompt_shows_domain_and_source_of_relevant_memories(idx, jarvis):
 
 def test_get_index_is_shared(jarvis):
     assert get_index(jarvis.services) is get_index(jarvis.services)
+
+
+def test_memory_changes_resync_the_index_without_a_handler_error(jarvis, monkeypatch, caplog):
+    """Regression (improvement 764620b3): the MEMORY_CHANGED handler took no positional argument, so every memory
+    change logged a TypeError and the semantic index never re-synced while JARVIS was running."""
+    import logging
+    import threading
+
+    from jarvis.core import events
+
+    synced = threading.Event()
+    calls = []
+    monkeypatch.setattr(jarvis.memory_index, "sync_in_background",
+                        lambda *a, **k: (calls.append(1), synced.set() if len(calls) > 1 else None))
+    jarvis._start_memory_index()                      # first sync at start
+    with caplog.at_level(logging.ERROR, logger="jarvis.core.events"):
+        jarvis.bus.publish(events.MEMORY_CHANGED)
+        assert synced.wait(6), "the index was not re-synced after a memory change"
+    assert not [r for r in caplog.records if "Event handler failed" in r.getMessage()]

@@ -284,7 +284,7 @@ class Jarvis:
         idx.sync_in_background()
         timer: list[threading.Timer | None] = [None]
 
-        def changed(self, **_):
+        def changed(event=None, **_):   # the bus passes the event positionally
             if timer[0] is not None:
                 timer[0].cancel()
             timer[0] = threading.Timer(3.0, idx.sync_in_background)

@@ -398,3 +398,9 @@ failed, and single "-ing" words are ignored; after that it suggested nothing, wh
 "is there anything that needs my attention, and what do you suggest I do about it?", the orchestrator called
 `list_todos`, `project_progress` and `list_insights`, reported the issue with its id and asked whether to propose a
 fix, without acting. "Give me my daily briefing" returned the new briefing in under a second.
+
+**Improvement 764620b3 deployed (2026-12-04, approved by the user):** the memory-index fix JARVIS developed in V2.7.
+Its proposal record had been made in a scratch database, so it was deployed the way the deploy path does it: backup
+tag `jarvis-backup-20261204-154004`, `--no-ff` merge of the approved commit, full test suite on the merged code. The
+proposal had no regression test; one was added (it fails without the fix), and the handler's argument, which the fix
+had named `self`, was renamed `event`.
