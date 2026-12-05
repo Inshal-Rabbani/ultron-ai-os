@@ -17,7 +17,8 @@ MEMORY = ["search_memory", "propose_memory", "propose_memory_update", "recent_le
 PERSONAL = ["add_todo", "list_todos", "complete_todo", "set_reminder", "schedule_daily_briefing", "list_schedules",
             "cancel_schedule", "daily_briefing", "system_status"]
 MONITOR = ["watch_process", "watch_download", "watch_folder", "list_watchers", "cancel_watcher", "health_check"]
-CODE = ["write_code_file", "run_python", "run_tests", "run_command"]
+CODE = ["code_files", "read_code", "search_code", "write_code_file", "edit_code", "undo_code_edit", "run_python",
+        "run_tests", "setup_project_env", "run_in_project", "run_command"]
 SKILLS = ["list_skills", "skill_info", "use_skill", "learn_topic", "check_skill_sources"]
 RESEARCH = ["research_report", "list_reports", "read_report", "check_report_sources"]
 SELFIMPROVE = ["self_health_report", "list_improvements", "propose_improvement"]   # no deploy tool, by design
@@ -55,10 +56,20 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               WEB + BROWSER[:2] + FILE_READ + ["write_document", "search_memory"] + SKILLS[:2] + ["learn_topic"]
               + RESEARCH),
     AgentSpec("engineer", "software engineering agent",
-              "write, run, test and debug Python and other code in the sandbox",
-              "You are a senior software engineer. Write code into a sandbox project with write_code_file, run it with "
-              "run_python, write pytest tests and run them with run_tests, and iterate on failures until tests pass. "
-              "Explain problems clearly. Only use run_command when Python tools cannot do the job.",
+              "write, run, test and debug code (Python, JavaScript/Node, web pages and more) in the sandbox or in "
+              "the user's own project folders",
+              "You are a senior software engineer. A project is a sandbox project name (new work goes there unless "
+              "the user names a folder) or the full path of the user's own folder. Work like this: 1) look first: "
+              "code_files, search_code and read_code before changing existing code; 2) change existing files with "
+              "edit_code (exact old_text copied from read_code without the line numbers), write_code_file only for "
+              "new files or full rewrites; 3) Python packages go in the project's own environment with "
+              "setup_project_env; Node, git and other tools run with run_in_project ('npm install', 'node app.js', "
+              "'git status'); 4) run the program or its tests (run_python, run_tests, run_in_project) and read the "
+              "output; 5) on an error, read the traceback, fix the cause with edit_code and run again, until it works "
+              "or you have a clear reason it can't. Never say code works unless you ran it and saw it work; say what "
+              "you ran and the result. If an edit went wrong, undo_code_edit restores the file. Keep code complete: "
+              "no placeholders or TODO stubs passed off as done. Only use run_command when the other tools can't do "
+              "the job. Publishing (git push, npm publish) is the user's to do.",
               CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3] + SELFIMPROVE),
     AgentSpec("business", "business agent",
               "business opportunities, sales and revenue reports, inventory, e-commerce, marketing, customer support",
@@ -110,7 +121,11 @@ def specialists() -> list[AgentSpec]:
 
 
 ROUTES: list[tuple[str, str]] = [
-    ("engineer", r"\b(code|python|debug|bug|function|unit test|pytest|program|compile|refactor|traceback)\b|\b(python|powershell|bash) script\b"),
+    ("engineer", r"\b(code|coding|python|debug|bug|function|unit test|pytest|program|compile|refactor|traceback|"
+                 r"javascript|typescript|node\.?js|npm|html|css|flask|django|react|codebase|stack trace|syntax error)\b"
+                 r"|\b(python|powershell|bash|node) script\b"
+                 r"|\b(?:make|build|write|create|code) (?:me )?(?:a |an )?(?:game|website|web ?page|web app|program|bot|"
+                 r"calculator|script)\b"),
     ("content", r"\b(youtube|video|script for|thumbnail|channel|vlog|shorts|title ideas|tiktok|subscribers)\b"),
     ("business", r"\b(business|e-?commerce|shopify|marketing|campaign|revenue|profit|startup|competitor|pricing|sales|ledger|inventory|stock levels?|expenses?|invoices?|customer support|opportunit(?:y|ies))\b"),
     ("trading", r"\b(trading|trade|backtest\w*|paper (?:account|trad\w*|orders?)|crypto\w*|bitcoin|btc\w*|eth(?:ereum|usdt)?|"
@@ -123,8 +138,15 @@ ROUTES: list[tuple[str, str]] = [
 ]
 
 
+BUILD = re.compile(r"\b(?:make|build|write|create|code|develop|program) (?:me )?(?:a |an |my )?(?:simple |small |new )?"
+                   r"(?:game|website|web ?site|web ?page|web app|html page|landing page|program|bot|calculator|"
+                   r"python script|app in python|api|server|chrome extension)\b", re.I)
+
+
 def route(text: str) -> str:
     """Pick a specialist when the request clearly belongs to one domain; else the orchestrator."""
+    if BUILD.search(text):
+        return "engineer"           # "build me a website": making software, not operating the desktop
     scores = {name: len(re.findall(rx, text, re.I)) for name, rx in ROUTES}
     hits = sorted(((s, n) for n, s in scores.items() if s), reverse=True)
     if not hits:

@@ -156,6 +156,42 @@ def project_dir(name: str) -> Path:
     return p
 
 
+def is_folder_path(project: str) -> bool:
+    """'D:\\MyApp', '~/code/site' or '%USERPROFILE%\\x' name a real folder; anything else is a sandbox project name."""
+    s = os.path.expandvars(os.path.expanduser((project or "").strip().strip('"')))
+    return bool(re.match(r"^[A-Za-z]:[\\/]", s) or s.startswith("\\\\"))
+
+
+def resolve_project(project: str) -> tuple[Path, bool]:
+    """The project's root folder and whether it is a sandbox project. A folder path must already exist and may not be
+    a protected system location or part of JARVIS itself."""
+    from jarvis.security.guard import is_jarvis_internal, is_protected_path
+
+    if not is_folder_path(project):
+        return project_dir(project), True
+    p = Path(os.path.expandvars(os.path.expanduser(project.strip().strip('"')))).resolve()
+    if not p.is_dir():
+        raise FileNotFoundError(f"There is no folder {p}.")
+    if is_protected_path(p) or is_jarvis_internal(p) or p == Path(p.anchor):
+        raise PermissionError(f"{p} is a system location (or a whole drive, or JARVIS itself); pick a project folder.")
+    sandbox = SANDBOX_DIR.resolve()
+    return p, p == sandbox or sandbox in p.parents
+
+
+def python_for(base: Path) -> str:
+    """The project's own virtual environment when it has one (made by setup_project_env), else the installed Python."""
+    for venv in (".venv", "venv"):
+        exe = base / venv / "Scripts" / "python.exe"
+        if exe.is_file():
+            return str(exe)
+    return python_exe()
+
+
+def code_write_risk(a: dict) -> Risk:
+    """Writing in a sandbox project is routine; changing files in the user's own folders asks (unless obey mode)."""
+    return Risk.WRITE if not is_folder_path(a.get("project", "")) else Risk.DESTRUCTIVE
+
+
 def register(reg: ToolRegistry) -> None:
     @tool(reg, "run_command", "Run a PowerShell command (needs user approval each time; dangerous commands are blocked).",
           {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout_s": {"type": "integer"}},
@@ -173,36 +209,50 @@ def register(reg: ToolRegistry) -> None:
         return ToolResult(ok, f"exit code {code}\n{out}", {"exit_code": code}, ok, f"exit code {code}",
                           recoverable=code is None)
 
-    @tool(reg, "write_code_file", "Create/replace a source file inside a sandbox project (data/sandbox/projects/<project>).",
+    @tool(reg, "write_code_file", "Create or replace a whole source file in a project. project = a sandbox project "
+                                  "name (e.g. 'snake_game') or the full path of the user's own project folder "
+                                  "(e.g. 'D:\\MyApp'). For changing part of an existing file use edit_code instead.",
           {"project": {"type": "string"}, "filename": {"type": "string"}, "content": {"type": "string"}},
-          ["project", "filename", "content"], risk=Risk.WRITE,
+          ["project", "filename", "content"], risk=code_write_risk,
           summary=lambda a: f"Write {a.get('project')}/{a.get('filename')}")
     def write_code_file(ctx: ToolContext, project: str, filename: str, content: str) -> ToolResult:
-        base = project_dir(project)
-        target = (base / filename).resolve()
-        if base.resolve() not in target.parents:
-            return ToolResult(False, "filename must stay inside the project folder")
+        from jarvis.computer.coding import backup, guard_code_write
+
+        try:
+            base, _ = resolve_project(project)
+            target = guard_code_write(base, filename)
+        except (OSError, PermissionError, ValueError) as e:
+            return ToolResult(False, str(e), recoverable=True)
+        saved = backup(base, target) if target.exists() else None
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
         ok = target.read_text(encoding="utf-8") == content
-        return ToolResult(True, f"Wrote {target}", {"path": str(target)}, ok, "re-read matches" if ok else "mismatch")
+        note = f" (previous version saved to {saved})" if saved else ""
+        return ToolResult(True, f"Wrote {target}{note}", {"path": str(target), "backup": str(saved or "")}, ok,
+                          "re-read matches" if ok else "mismatch")
 
     @tool(reg, "run_python", "Run Python code (or a file in a sandbox project) in an isolated process. Needs approval.",
           {"code": {"type": "string", "description": "Python source to run (ignored if file is given)"},
            "project": {"type": "string"}, "file": {"type": "string"}, "timeout_s": {"type": "integer"}},
           [], risk=Risk.EXECUTE, summary=lambda a: f"Run Python {a.get('file') or '(' + str(len(a.get('code', ''))) + ' chars)'}")
     def run_python(ctx: ToolContext, code: str = "", project: str = "scratch", file: str = "", timeout_s: int = 60) -> ToolResult:
-        base = project_dir(project)
+        try:
+            base, in_sandbox = resolve_project(project)
+        except (OSError, PermissionError) as e:
+            return ToolResult(False, str(e), recoverable=True)
         if file:
             script = (base / file).resolve()
             if base.resolve() not in script.parents or not script.is_file():
-                return ToolResult(False, f"{file} not found in sandbox project {project}", recoverable=True)
+                return ToolResult(False, f"{file} not found in project {project}", recoverable=True)
         elif code:
-            script = base / f"_run_{uuid.uuid4().hex[:6]}.py"
+            runs = base if in_sandbox else SANDBOX_DIR / "_runs"     # never leave temp scripts in the user's folder
+            runs.mkdir(parents=True, exist_ok=True)
+            script = runs / f"_run_{uuid.uuid4().hex[:6]}.py"
             script.write_text(code, encoding="utf-8")
         else:
             return ToolResult(False, "Provide code or file", recoverable=True)
-        rc, out = _run([python_exe(), "-I", "-B", str(script)], base, max(1, min(int(timeout_s), 600)), ctx)
+        flags = ["-I", "-B"] if code or in_sandbox else ["-B"]       # a project's own script may import its modules
+        rc, out = _run([python_for(base), *flags, str(script)], base, max(1, min(int(timeout_s), 600)), ctx)
         return ToolResult(rc == 0, f"exit code {rc}\n{out}", {"exit_code": rc}, rc == 0, f"exit code {rc}",
                           recoverable=False)
 
@@ -210,8 +260,11 @@ def register(reg: ToolRegistry) -> None:
           {"project": {"type": "string"}, "timeout_s": {"type": "integer"}}, ["project"], risk=Risk.EXECUTE,
           summary=lambda a: f"Run tests in sandbox project {a.get('project')}")
     def run_tests(ctx: ToolContext, project: str, timeout_s: int = 120) -> ToolResult:
-        base = project_dir(project)
-        rc, out = _run([python_exe(), "-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider"], base,
+        try:
+            base, _ = resolve_project(project)
+        except (OSError, PermissionError) as e:
+            return ToolResult(False, str(e), recoverable=True)
+        rc, out = _run([python_for(base), "-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider"], base,
                        max(1, min(int(timeout_s), 600)), ctx)
         passed = rc == 0
         return ToolResult(rc in (0, 1, 5), f"pytest exit code {rc}\n{out}", {"exit_code": rc}, passed,

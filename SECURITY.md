@@ -87,6 +87,23 @@ the provider reports and priced from `usage.prices`; once the month's cost reach
 skipped and the free model takes over. Quick questions never use it. The cap is checked before each job, so the
 job in progress can overshoot it slightly; set a hard spending limit in the provider's billing page as well.
 
+## Coding tools (2.15)
+
+* A project is a sandbox project or an existing folder the user names; a drive root, system folders, the home
+  folder itself and JARVIS's own program and data are refused. Files must stay inside the project; `.git` and
+  credential files (`.env`, keys) are never written.
+* Every edit or rewrite first copies the file to `data/sandbox/backups`; `undo_code_edit` restores it. Changing the
+  user's folders is destructive-level (asks unless obey mode); the sandbox is routine.
+* `run_in_project` starts only known developer programs, with arguments as a list (no shell, no pipes, `;`, `&&`
+  or redirects), through the command screen, the Job Object limits and a scrubbed environment. Arguments to
+  `.cmd` wrappers (npm, npx) may not contain characters cmd.exe treats as commands. Publishing commands
+  (`git push`, `npm publish`, `twine`, `gh`, ...) and global or system-wide installs are refused.
+* `setup_project_env` installs only plain PyPI names and versions into the project's own `.venv` (no URLs, paths,
+  index options or `-e`), and `pip install` outside a project environment is refused.
+* Code read from the user's folders is treated as untrusted content (wrapped, injection-checked).
+* **Risk:** code the agent writes and runs executes as your Windows user. Packages from PyPI or npm are third-party
+  code; with obey mode on they install without a prompt.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and
