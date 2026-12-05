@@ -109,24 +109,15 @@ def _database_damaged(err: Exception) -> None:
     from jarvis.core.config import DATA_DIR
 
     backups = sorted((DATA_DIR.parent / "backups" / "db").glob("jarvis-*.db"))
-    how = (f"The newest automatic backup is:
-{backups[-1]}
-
-To restore it: make sure JARVIS isn't running, move "
-           f"jarvis.db, jarvis.db-wal and jarvis.db-shm out of
-{DATA_DIR}
-to a safe place, then copy the backup "
-           "there and rename it jarvis.db." if backups else
-           f"There's no automatic backup yet. Keep a copy of the jarvis.db files in
-{DATA_DIR}
-before changing "
-           "anything.")
+    if backups:
+        how = (f"The newest automatic backup is:\n{backups[-1]}\n\nTo restore it: make sure JARVIS isn't running, "
+               f"move jarvis.db, jarvis.db-wal and jarvis.db-shm out of\n{DATA_DIR}\nto a safe place, then copy the "
+               "backup there and rename it jarvis.db.")
+    else:
+        how = (f"There's no automatic backup yet. Keep a copy of the jarvis.db files in\n{DATA_DIR}\n"
+               "before changing anything.")
     QMessageBox.critical(None, "JARVIS can't open its database",
-                         f"JARVIS's database is damaged, so it stopped instead of risking more damage.
-
-{err}
-
-{how}")
+                         f"JARVIS's database is damaged, so it stopped instead of risking more damage.\n\n{err}\n\n{how}")
 
 
 def run_cli() -> int:

@@ -355,3 +355,23 @@ def test_overview_mentions_objectives_that_need_the_user(jarvis):
     eng.db.save(obj)
     sec = overview.snapshot(jarvis.services, time.time(), only=["tasks"])["sections"]["tasks"]
     assert any("1 waiting" in line for line in sec["lines"]) and sec["status"] == "attention"
+
+
+def test_main_imports_and_explains_a_damaged_database(monkeypatch, tmp_path):
+    """main.py isn't imported by the rest of the suite, so a syntax error there would only show at packaging time."""
+    import importlib
+
+    from PySide6.QtWidgets import QMessageBox
+
+    import jarvis.core.config as cfg
+
+    main = importlib.import_module("main")
+    shown = []
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda parent, title, text: shown.append(text)))
+    monkeypatch.setattr(cfg, "DATA_DIR", tmp_path / "data")
+    main._database_damaged(RuntimeError("database disk image is malformed"))
+    (tmp_path / "backups" / "db").mkdir(parents=True)
+    (tmp_path / "backups" / "db" / "jarvis-20261206-010000.db").write_bytes(b"")
+    main._database_damaged(RuntimeError("malformed"))
+    assert "no automatic backup yet" in shown[0] and "malformed" in shown[0]
+    assert "jarvis-20261206-010000.db" in shown[1] and "rename it jarvis.db" in shown[1]
