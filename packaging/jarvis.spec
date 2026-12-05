@@ -26,7 +26,9 @@ binaries = collect_dynamic_libs("ctranslate2") + collect_dynamic_libs("onnxrunti
 hiddenimports = (
     collect_submodules("pywinauto") + collect_submodules("ddgs") + collect_submodules("youtube_transcript_api", filter=lambda m: ".test" not in m) + collect_submodules("pypdf")
     + collect_submodules("jarvis.learning") + collect_submodules("jarvis.research") + collect_submodules("jarvis.selfimprove") + collect_submodules("jarvis.business") + collect_submodules("jarvis.trading") + collect_submodules("jarvis.proactive") + collect_submodules("piper", filter=lambda m: ".train" not in m)
-    + ["win32job", "win32api", "win32con", "win32gui", "win32process", "pynvml", "send2trash",
+    + collect_submodules("jarvis.integrations")
+    + ["win32cred", "win32timezone", "pywintypes",   # Credential Manager (CredRead's timestamps need win32timezone)
+       "win32job", "win32api", "win32con", "win32gui", "win32process", "pynvml", "send2trash",
        "comtypes.stream", "comtypes.client", "sounddevice", "PySide6.QtSvg", "PySide6.QtCharts"]
 )
 

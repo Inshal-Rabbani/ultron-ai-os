@@ -22,6 +22,15 @@ _NAME = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
 _seen: set[str] = set()
 
 
+_warned: set[str] = set()
+
+
+def _warn_once(msg: str) -> None:
+    if msg not in _warned:
+        _warned.add(msg)
+        logging.getLogger(__name__).warning(msg)
+
+
 def store_enabled() -> bool:
     return os.environ.get("JARVIS_CREDENTIAL_STORE", "on").lower() not in ("off", "0", "false", "no")
 
@@ -43,6 +52,9 @@ def _read_store(name: str) -> str | None:
     try:
         blob = win32cred.CredRead(PREFIX + name, win32cred.CRED_TYPE_GENERIC, 0)["CredentialBlob"]
     except pywintypes.error:
+        return None
+    except Exception as e:  # noqa: BLE001  a broken store must never stop JARVIS; the key just counts as not set
+        _warn_once(f"Windows Credential Manager could not be read ({type(e).__name__}); stored keys are unavailable.")
         return None
     value = blob.decode("utf-16-le") if isinstance(blob, bytes) else str(blob)
     return value.strip() or None
@@ -107,6 +119,9 @@ def names() -> list[str]:
     try:
         creds = win32cred.CredEnumerate(PREFIX + "*", 0) or []
     except pywintypes.error:
+        return []
+    except Exception as e:  # noqa: BLE001
+        _warn_once(f"Windows Credential Manager could not be listed ({type(e).__name__}).")
         return []
     return sorted(c["TargetName"][len(PREFIX):] for c in creds)
 

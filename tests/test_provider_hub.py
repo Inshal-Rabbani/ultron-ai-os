@@ -409,3 +409,22 @@ def test_elevenlabs_failure_speaks_with_the_local_voice(hub, monkeypatch):
         assert spoken == ["Hello there"] and "not usable" in engine.last_error
     finally:
         engine.close()
+
+
+def test_a_broken_credential_store_never_stops_jarvis(monkeypatch, caplog):
+    """The 2.12.0 build lacked win32timezone, so every CredRead raised and the router crashed at start-up."""
+    import win32cred
+
+    from jarvis.security import credentials
+
+    def broken(*a, **k):
+        raise ModuleNotFoundError("No module named 'win32timezone'")
+
+    monkeypatch.setenv("JARVIS_CREDENTIAL_STORE", "on")
+    monkeypatch.setattr(win32cred, "CredRead", broken)        # the real store is never touched
+    monkeypatch.setattr(win32cred, "CredEnumerate", broken)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with caplog.at_level(logging.WARNING):
+        assert credentials.get("GEMINI_API_KEY") is None
+        assert credentials.source("GEMINI_API_KEY") == "" and credentials.names() == []
+    assert "could not be read" in caplog.text
