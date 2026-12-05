@@ -143,6 +143,9 @@ def test_objective_runs_in_parallel_checks_evidence_repairs_and_reports(jarvis):
     report = Path(o["report_path"]).read_text(encoding="utf-8")
     assert "completed (verified)" in report and "Script works" in report and "list_directory" not in report[:50]
     parent = s.tasks.tasks[o["task_id"]]
+    t0 = time.time()
+    while parent.status in ("queued", "planning", "running", "verifying") and time.time() - t0 < 10:
+        time.sleep(0.05)        # the objective is saved a moment before its background task finishes verifying
     assert parent.status == "completed" and parent.plan[0].startswith("1. Collect")
     assert {"objective.start"} <= {r["action"] for r in s.store.query("SELECT action FROM audit_log")}
 
