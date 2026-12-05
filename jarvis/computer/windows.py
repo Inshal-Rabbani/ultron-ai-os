@@ -79,18 +79,48 @@ SPOKEN = {
 START_MENU_DIRS = [
     Path(os.environ.get("ProgramData", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
     Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
-    Path.home() / "Desktop",
 ]
+# Desktop shortcuts (games installers often put them only here, e.g. on the Public desktop). Not searched recursively.
+DESKTOP_DIRS = [
+    Path.home() / "Desktop",
+    Path.home() / "OneDrive" / "Desktop",
+    Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+]
+SHORTCUT_EXTS = (".lnk", ".url")      # .url: Steam and other launchers' game shortcuts
+
+
+def shortcut_dirs() -> list[Path]:
+    return START_MENU_DIRS + DESKTOP_DIRS
+
+
+def is_installed_shortcut(target: str) -> bool:
+    """A .lnk/.url the user already has in the Start Menu or on a desktop: opening it is an ordinary app launch."""
+    try:
+        p = Path(target.strip().strip('"')).resolve()
+    except (OSError, ValueError):
+        return False
+    if p.suffix.lower() not in SHORTCUT_EXTS or not p.is_file():
+        return False
+    for d in shortcut_dirs():
+        try:
+            if d.is_dir() and p.is_relative_to(d.resolve()):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def start_menu_entries() -> dict[str, Path]:
     entries: dict[str, Path] = {}
-    for d in START_MENU_DIRS:
-        if d.is_dir():
-            for p in d.rglob("*.lnk"):
-                name = p.stem.lower()
-                if "uninstall" not in name:
-                    entries.setdefault(name, p)
+    for dirs, deep in ((START_MENU_DIRS, True), (DESKTOP_DIRS, False)):
+        for d in dirs:
+            if not d.is_dir():
+                continue
+            for ext in SHORTCUT_EXTS:
+                for p in (d.rglob if deep else d.glob)("*" + ext):
+                    name = p.stem.lower()
+                    if "uninstall" not in name:
+                        entries.setdefault(name, p)
     return entries
 
 
@@ -273,6 +303,8 @@ def register(reg: ToolRegistry) -> None:
             return Risk.WRITE           # a web page, a mail draft or a Settings page: nothing runs
         if uri_scheme(n) is None and is_site_name(n):
             return Risk.WRITE           # 'youtube.com' is opened as https://youtube.com (not as a .com program)
+        if is_installed_shortcut(n):
+            return Risk.WRITE           # a shortcut already in the Start Menu or on a desktop: an ordinary launch
         bare_exe = n.lower().endswith(".exe") and "\\" not in n and "/" not in n
         if is_executable_target(n) and not bare_exe:
             return Risk.EXECUTE

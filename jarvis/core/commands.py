@@ -139,6 +139,41 @@ def _network(orch, m):
     return _tool_task("Network status", "network_status", {})
 
 
+@command(r"(?:what(?:'s| is) the )?(?:weather|mausam|temperature)(?:\s+(?:like\s+)?(?:today|now|tomorrow))?"
+         r"(?:\s+(?:in|at|for)\s+(?P<city>[a-z][a-z .'-]{1,40}?))?(?:\s+(?:today|now|tomorrow))?\??" + _PLEASE
+         + r"|will it rain(?:\s+(?:today|tomorrow))?(?:\s+in\s+(?P<city2>[a-z][a-z .'-]{1,40}?))?\??" + _PLEASE)
+def _weather(orch, m):
+    city = (m.group("city") or m.group("city2") or "").strip()
+    return _tool_task(f"Weather {city}".strip(), "weather", {"city": city} if city else {}, agent="assistant")
+
+
+@command(r"my (?:city|location|home town|hometown) is (?P<city>[a-z][a-z .'-]{1,40}?)" + _PLEASE)
+def _my_city(orch, m):
+    city = m.group("city").strip().title()
+    orch.services.settings.set("weather.city", city)
+    return CommandResult(reply=f"Noted: {city}. Say 'weather' any time.")
+
+
+@command(r"(?:install|download and install)\s+(?P<app>[\w .+\-]{2,50}?)(?:\s+(?:app|application|program|software))?"
+         + _PLEASE)
+def _install(orch, m):
+    app = m.group("app").strip()
+    if re.search(r"\b(and|then|from|it|this|that)\b", app, re.I):
+        raise _NoMatch
+    return _tool_task(f"Install {app}", "install_app", {"name": app})
+
+
+@command(r"(?:update|upgrade)\s+(?:all\s+)?(?:my\s+)?(?:apps|programs|software)(?:\s+on\s+my\s+(?:pc|laptop))?"
+         + _PLEASE)
+def _update_all(orch, m):
+    return _tool_task("Update all apps", "update_apps", {"action": "all"})
+
+
+@command(r"(?:check for|any|list|show)\s+(?:app\s+)?updates" + _PLEASE)
+def _list_updates(orch, m):
+    return _tool_task("List app updates", "update_apps", {"action": "list"})
+
+
 @command(r"(?:minimi[sz]e (?:all|everything)(?: windows)?|show (?:the |me the )?desktop)" + _PLEASE)
 def _minimize_all(orch, m):
     return _tool_task("Minimise all windows", "window_state", {"action": "minimize_all"})
