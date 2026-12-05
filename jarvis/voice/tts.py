@@ -95,22 +95,24 @@ class BaseTTS:
 class PiperTTS(BaseTTS):
     name = "piper"
 
-    def __init__(self, model_path: Path, on_state, on_level, rate: int = 0):
+    def __init__(self, model_path: Path, on_state, on_level, rate: int = 0, settings=None):
         from piper import PiperVoice
 
         self.voice = PiperVoice.load(str(model_path))
         self.sample_rate = self.voice.config.sample_rate
         self.rate = rate
+        self.settings = settings
         super().__init__(on_state, on_level)
 
     def _speak(self, text: str) -> None:
         import sounddevice as sd
         from piper.config import SynthesisConfig
 
-        cfg = SynthesisConfig(length_scale=max(0.6, 1.0 - 0.08 * self.rate))
+        fx = voice_effect(self.settings, self.sample_rate)
+        cfg = SynthesisConfig(length_scale=fx.length_scale(max(0.6, 1.0 - 0.08 * self.rate)))
         with sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype="int16") as out:
             for chunk in self.voice.synthesize(text, syn_config=cfg):
-                audio = chunk.audio_int16_array
+                audio = fx.process(chunk.audio_int16_array)
                 block = self.sample_rate // 20  # 50 ms blocks so interruption is immediate
                 for i in range(0, len(audio), block):
                     if self._interrupt.is_set():
@@ -251,14 +253,22 @@ class ElevenLabsTTS(BaseTTS):
         from piper.config import SynthesisConfig
 
         sr = self.fallback.config.sample_rate
-        cfg = SynthesisConfig(length_scale=max(0.6, 1.0 - 0.08 * self.rate))
+        fx = voice_effect(self.settings, sr)
+        cfg = SynthesisConfig(length_scale=fx.length_scale(max(0.6, 1.0 - 0.08 * self.rate)))
         with sd.OutputStream(samplerate=sr, channels=1, dtype="int16") as out:
             for chunk in self.fallback.synthesize(text, syn_config=cfg):
-                audio = chunk.audio_int16_array
+                audio = fx.process(chunk.audio_int16_array)
                 for i in range(0, len(audio), sr // 20):
                     if self._interrupt.is_set():
                         return
                     out.write(audio[i:i + sr // 20].reshape(-1, 1))
+
+
+def voice_effect(settings, sample_rate: int):
+    """The local voice's effect from Settings ("ultron" by default, or "none"), read for every reply."""
+    from jarvis.voice.effects import VoiceEffect
+
+    return VoiceEffect(sample_rate, settings.get("voice.effect", "ultron") if settings is not None else "none")
 
 
 def create_tts(settings, on_state, on_level) -> BaseTTS:
@@ -271,7 +281,7 @@ def create_tts(settings, on_state, on_level) -> BaseTTS:
         path = piper_voice_path(settings.get("voice.piper_voice", "en_GB-alan-medium"))
         if path:
             try:
-                return PiperTTS(path, on_state, on_level, rate)
+                return PiperTTS(path, on_state, on_level, rate, settings)
             except Exception:
                 log.exception("Piper unavailable, falling back to SAPI")
         elif engine == "piper":

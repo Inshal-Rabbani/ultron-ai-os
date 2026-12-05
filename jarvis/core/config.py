@@ -116,6 +116,7 @@ DEFAULTS: dict[str, Any] = {
         "stt_device": "auto",
         "tts_engine": "auto",  # auto -> piper if a voice model exists, else Windows SAPI
         "piper_voice": "en_GB-alan-medium",
+        "effect": "ultron",    # 2.14: deeper, metallic local voice ("none" = the plain voice)
         "sapi_voice": "",
         "speech_rate": 0,
         "input_device": None,

@@ -19,3 +19,5 @@ packaging/jarvis.ico
 !.env.example
 *.pem
 *.key
+
+voice_samples/
