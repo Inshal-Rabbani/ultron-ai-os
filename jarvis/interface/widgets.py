@@ -14,12 +14,12 @@ from jarvis.core import system_info
 from jarvis.interface import theme
 
 STATE_COLORS = {
-    "idle": QColor(34, 211, 255),
+    "idle": QColor(255, 42, 42),
     "listening": QColor(56, 242, 176),
     "thinking": QColor(255, 165, 58),
-    "speaking": QColor(143, 240, 255),
-    "stopped": QColor(255, 59, 78),
-    "offline": QColor(80, 120, 140),
+    "speaking": QColor(255, 122, 110),
+    "stopped": QColor(255, 95, 162),
+    "offline": QColor(140, 84, 80),
 }
 
 
@@ -56,7 +56,7 @@ class CoreOrb(QWidget):
     def set_state(self, state: str) -> None:
         if state != self.state:
             self.state = state
-            self.setToolTip(f"JARVIS: {state}")
+            self.setToolTip(f"ULTRON: {state}")
 
     def set_level(self, level: float) -> None:
         self.level = max(0.0, min(1.0, level))
@@ -197,7 +197,7 @@ class CoreOrb(QWidget):
             f = QFont(theme.FONT_HUD, max(7, int(R * 0.085)), QFont.DemiBold)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 3)
             p.setFont(f)
-            p.setPen(QColor(3, 18, 28, 235))
+            p.setPen(QColor(24, 3, 4, 235))
             p.drawText(QRectF(cx - R, cy - 12, 2 * R, 24), Qt.AlignCenter,
                        "HALTED" if self.state == "stopped" else "J.A.R.V.I.S")
         p.end()
@@ -221,14 +221,14 @@ class HudBackground(QWidget):
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         bg = QRadialGradient(QPointF(w * 0.45, h * 0.4), max(w, h) * 0.75)
-        bg.setColorAt(0.0, QColor(6, 34, 52))
-        bg.setColorAt(0.6, QColor(3, 14, 24))
-        bg.setColorAt(1.0, QColor(1, 4, 8))
+        bg.setColorAt(0.0, QColor(50, 6, 8))
+        bg.setColorAt(0.6, QColor(20, 2, 3))
+        bg.setColorAt(1.0, QColor(6, 1, 1))
         p.fillRect(0, 0, w, h, QBrush(bg))
         # hex grid
         size = 22.0
         hx, hy = size * math.sqrt(3), size * 1.5
-        p.setPen(QPen(QColor(34, 211, 255, 14), 1))
+        p.setPen(QPen(QColor(255, 42, 42, 14), 1))
         row = 0
         y = -size
         while y < h + size:

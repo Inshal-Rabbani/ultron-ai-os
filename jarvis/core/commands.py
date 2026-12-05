@@ -34,7 +34,7 @@ def command(pattern: str):
 
 def match(orch: "Orchestrator", text: str) -> CommandResult | None:
     t = text.strip().rstrip(".!?")
-    t = re.sub(r"^(hey |ok |okay )?jarvis[,\s]*", "", t, flags=re.I).strip()
+    t = re.sub(r"^(hey |ok |okay )?(jarvis|ultron|altron)[,\s]*", "", t, flags=re.I).strip()
     t = re.sub(r"^(please |can you |could you |would you )", "", t, flags=re.I).strip()
     # Multi-part requests ("do X, then Y") belong to the AI planner, except emergency commands.
     compound = bool(re.search(r"\b(then|and also|after that|afterwards)\b|[.;]\s+\w", t, re.I))
@@ -65,7 +65,7 @@ def _cancel(orch, m):
 
 
 _YT = r"(?:youtube|you tube|youtub|utube|yutube|yt)"
-_PLEASE = r"(?:\s+(?:please|plz|pls|now|for me|jarvis|na|yaar))*"
+_PLEASE = r"(?:\s+(?:please|plz|pls|now|for me|jarvis|ultron|na|yaar))*"
 
 
 def _search_task(site: str, q: str) -> CommandResult:

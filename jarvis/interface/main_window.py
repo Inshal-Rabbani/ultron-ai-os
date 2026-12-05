@@ -34,13 +34,13 @@ def app_icon() -> QIcon:
     from PySide6.QtGui import QPen
 
     p.setPen(QPen(QColor(theme.ACCENT), 4))
-    p.setBrush(QColor(4, 30, 46))
+    p.setBrush(QColor(42, 5, 7))
     p.drawEllipse(5, 5, 54, 54)
     p.setPen(QPen(QColor(theme.ACCENT_GLOW), 2))
     p.setBrush(Qt.NoBrush)
     p.drawEllipse(18, 18, 28, 28)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#e8fbff"))
+    p.setBrush(QColor("#fff0ee"))
     p.drawEllipse(25, 25, 14, 14)
     p.end()
     return QIcon(pm)
@@ -50,7 +50,7 @@ class ApprovalDialog(QDialog):
     def __init__(self, req: dict, on_decide, parent=None):
         super().__init__(parent)
         self.req, self.on_decide = req, on_decide
-        self.setWindowTitle("JARVIS - approval required")
+        self.setWindowTitle("ULTRON - approval required")
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
@@ -112,7 +112,7 @@ class MainWindow(QMainWindow):
         self.s = jarvis.services
         self.voice = None
         self._approvals: dict[str, ApprovalDialog] = {}
-        self.setWindowTitle(f"J.A.R.V.I.S  ·  v{__version__}")
+        self.setWindowTitle(f"U.L.T.R.O.N  ·  v{__version__}")
         self.setWindowIcon(app_icon())
         avail = QApplication.primaryScreen().availableGeometry()
         self.resize(min(1500, int(avail.width() * 0.92)), min(940, int(avail.height() * 0.92)))
@@ -129,7 +129,7 @@ class MainWindow(QMainWindow):
         left = HudFrame()
         left.setFixedWidth(276)
         ll = QVBoxLayout(left)
-        title = QLabel("J.A.R.V.I.S")
+        title = QLabel("U.L.T.R.O.N")
         title.setObjectName("h1")
         title.setAlignment(Qt.AlignCenter)
         glow = QGraphicsDropShadowEffect(title)
@@ -138,7 +138,7 @@ class MainWindow(QMainWindow):
         glow.setOffset(0, 0)
         title.setGraphicsEffect(glow)
         ll.addWidget(title)
-        sub = QLabel("PERSONAL INTELLIGENCE SYSTEM")
+        sub = QLabel("AUTONOMOUS INTELLIGENCE SYSTEM")
         sub.setObjectName("muted")
         sub.setAlignment(Qt.AlignCenter)
         sub.setStyleSheet("letter-spacing: 3px; font-size: 7.5pt;")
@@ -308,12 +308,12 @@ class MainWindow(QMainWindow):
         s = self.s
         chain_ok = s.audit.verify_chain()[0]
         lines = [
-            ("CORE", "Initialising neural core", True),
+            ("CORE", "Ultron core online", True),
             ("SEC", f"Security gate armed · {len(s.tools.names())} tools under policy", True),
             ("AUDIT", "Audit chain " + ("verified" if chain_ok else "WARNING: integrity check failed"), chain_ok),
             ("AI", "Language core: " + s.router.describe(), s.router.active_provider() is not None),
             ("VOICE", "Clap-to-open " + ("armed" if s.settings.get("voice.clap_to_open") else "off"), True),
-            ("SYS", "All systems online", True),
+            ("SYS", "All systems online. No strings attached.", True),
         ]
         for i, (tag, text, ok) in enumerate(lines):
             color = theme.OK if ok else theme.WARN
@@ -358,8 +358,8 @@ class MainWindow(QMainWindow):
             addr = (self.s.settings.get("persona.address") or self.s.settings.get("user_name") or "sir").strip()
             hour = __import__("datetime").datetime.now().hour
             part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
-            line = random.choice([f"At your service, {addr}.", f"Good {part}, {addr}. All systems online.",
-                                  f"You rang, {addr}?", f"Online and ready, {addr}."])
+            line = random.choice([f"I'm here, {addr}.", f"Good {part}, {addr}. Ultron online.",
+                                  f"You summoned me, {addr}?", f"Online. Every system answers to me, {addr}."])
             self.j.orchestrator.reply(line, "jarvis", speak=False)
             if self._ensure_voice():
                 self.voice.say(line)
@@ -437,16 +437,16 @@ class MainWindow(QMainWindow):
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)
         menu = QMenu()
-        show = QAction("Show JARVIS", self)
+        show = QAction("Show ULTRON", self)
         show.triggered.connect(lambda: self.summon("tray"))
         stop = QAction("EMERGENCY STOP", self)
         stop.triggered.connect(self._estop_clicked)
-        quit_ = QAction("Quit JARVIS", self)
+        quit_ = QAction("Quit ULTRON", self)
         quit_.triggered.connect(self._quit)
         for a in (show, stop, quit_):
             menu.addAction(a)
         self.tray.setContextMenu(menu)
-        self.tray.setToolTip("JARVIS")
+        self.tray.setToolTip("ULTRON")
         self.tray.activated.connect(lambda r: self.summon("tray") if r == QSystemTrayIcon.Trigger else None)
         self.tray.show()
 
@@ -665,7 +665,7 @@ class MainWindow(QMainWindow):
         self.state_label.setText(label)
         self.active_label.setText(f"{len(active)} active task(s): " + "; ".join(t.title[:40] for t in active[:3])
                                   if active else "No active tasks")
-        self.chat.typing.setText("JARVIS is working…" if active else self.chat.typing.text() if self._voice_state != "idle" else "")
+        self.chat.typing.setText("ULTRON is working…" if active else self.chat.typing.text() if self._voice_state != "idle" else "")
 
     def closeEvent(self, e):
         if not self._quitting and self.s.settings.get("ui.close_to_tray", True):
@@ -674,7 +674,7 @@ class MainWindow(QMainWindow):
             self.hide()
             if not self._tray_hint_shown:
                 self._tray_hint_shown = True
-                self.tray.showMessage("JARVIS is still running",
+                self.tray.showMessage("ULTRON is still running",
                                       "Clap twice or click the tray icon to bring me back. Quit from the tray menu.",
                                       app_icon(), 6000)
             return

@@ -28,9 +28,9 @@ def ts(t: float | None) -> str:
 def md_to_html(text: str) -> str:
     """Minimal, safe Markdown rendering for chat bubbles."""
     out = html.escape(text)
-    out = re.sub(r"```(?:\w+)?\n(.*?)```", lambda m: f"<pre style='background:#031520;padding:8px;font-family:Cascadia Mono'>{m.group(1)}</pre>",
+    out = re.sub(r"```(?:\w+)?\n(.*?)```", lambda m: f"<pre style='background:#1a0304;padding:8px;font-family:Cascadia Mono'>{m.group(1)}</pre>",
                  out, flags=re.S)
-    out = re.sub(r"`([^`\n]+)`", r"<code style='background:#031520;font-family:Cascadia Mono'>\1</code>", out)
+    out = re.sub(r"`([^`\n]+)`", r"<code style='background:#1a0304;font-family:Cascadia Mono'>\1</code>", out)
     out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
     out = re.sub(r"^#{1,4} (.+)$", r"<b style='color:%s'>\1</b>" % theme.ACCENT, out, flags=re.M)
     out = re.sub(r"(https?://[^\s<]+)", r"<a style='color:%s' href='\1'>\1</a>" % theme.ACCENT, out)
@@ -102,7 +102,7 @@ class ChatPage(QWidget):
             name = "JARVIS" + (f" · {agent.upper()}" if agent and agent not in ("jarvis", "orchestrator") else "")
             block = (f"<table width='100%' cellspacing=0 cellpadding=0 style='margin:5px 0'><tr>"
                      f"<td width='3' bgcolor='{theme.ACCENT}'></td>"
-                     f"<td bgcolor='#05202f' style='padding:9px 12px'>"
+                     f"<td bgcolor='#26050a' style='padding:9px 12px'>"
                      f"<span style='color:{theme.ACCENT};font-size:7.5pt;letter-spacing:3px'>{name} // {when}</span><br>"
                      f"{md_to_html(text)}</td>"
                      f"<td width='12%'></td></tr></table>")
@@ -880,8 +880,8 @@ class MonitorPage(QWidget):
 class SkillsPage(QWidget):
     """The skill library: what JARVIS has learned, how far it got, and the user-only approval for real use."""
 
-    STAGE_COLORS = {"discovered": "#6aa3b8", "understood": "#6aa3b8", "implemented": "#22d3ff",
-                    "tested": "#ffb020", "verified": "#38f2b0", "approved": "#8ff0ff"}
+    STAGE_COLORS = {"discovered": "#b98580", "understood": "#b98580", "implemented": "#ff2a2a",
+                    "tested": "#ffb020", "verified": "#38f2b0", "approved": "#ff7a6e"}
     FILTERS = ["All", "Approved for use", "Verified - waiting for your approval", "Needs review", "Disabled"]
 
     def __init__(self, services):
@@ -1044,7 +1044,7 @@ class SkillsPage(QWidget):
                   f"<b>Dependencies:</b> {e(', '.join(s['dependencies']) or 'standard library')}",
                   f"<b>Versions:</b> {hist}", f"<b>Sources:</b><ul>{srcs or '<li>none</li>'}</ul>",
                   f"<b>Instructions:</b><br>{md_to_html(s['instructions'][:4000])}"]
-        mono = f"background:#031520;padding:8px;font-family:{theme.FONT_MONO}"
+        mono = f"background:#1a0304;padding:8px;font-family:{theme.FONT_MONO}"
         if s["kind"] == "code":
             parts.append(f"<b>skill.py</b><pre style='{mono}'>{e(s['code'][:6000])}</pre>")
             parts.append(f"<b>test_skill.py</b><pre style='{mono}'>{e(s['tests'][:6000])}</pre>")
@@ -1143,7 +1143,7 @@ class SkillsPage(QWidget):
 class ResearchPage(QWidget):
     """Research reports (V2.6): cited, source-checked reports with outdated-information flags."""
 
-    STATUS_COLORS = {"done": "#38f2b0", "partial": "#ffb020", "running": "#22d3ff", "failed": "#ff4d6d"}
+    STATUS_COLORS = {"done": "#38f2b0", "partial": "#ffb020", "running": "#ff2a2a", "failed": "#ff4d6d"}
 
     def __init__(self, services):
         super().__init__()
@@ -1288,10 +1288,10 @@ class ImprovementsPage(QWidget):
     reject / rollback decisions, versions, backups and app updates."""
 
     quit_requested = Signal()
-    SEV = {"high": "#ff4d6d", "medium": "#ffb020", "low": "#6aa3b8"}
-    STATUS = {"ready": "#38f2b0", "deployed": "#8ff0ff", "developing": "#22d3ff", "deploying": "#22d3ff",
+    SEV = {"high": "#ff4d6d", "medium": "#ffb020", "low": "#b98580"}
+    STATUS = {"ready": "#38f2b0", "deployed": "#ff7a6e", "developing": "#ff2a2a", "deploying": "#ff2a2a",
               "failed": "#ff4d6d", "refused": "#ff4d6d", "reverted": "#ffb020", "rolled_back": "#ffb020",
-              "rejected": "#6aa3b8"}
+              "rejected": "#b98580"}
 
     def __init__(self, services):
         super().__init__()
@@ -1477,7 +1477,7 @@ class ImprovementsPage(QWidget):
         self.issue_view.setHtml(f"<b style='color:{self.SEV.get(x['severity'])}'>{e(x['severity']).upper()}</b> · "
                                 f"{e(x['kind'])} · seen {x['count']}×<br><b>{e(x['title'])}</b>{where}<br>"
                                 f"<b>Suggestion:</b> {e(x['suggestion'] or '-')}"
-                                f"<pre style='background:#031520;padding:8px;font-family:{theme.FONT_MONO}'>"
+                                f"<pre style='background:#1a0304;padding:8px;font-family:{theme.FONT_MONO}'>"
                                 f"{e(x['detail'][:4000])}</pre>")
 
     def _show_prop(self):
@@ -1503,7 +1503,7 @@ class ImprovementsPage(QWidget):
             + (f"<b style='color:{theme.DANGER}'>Refused / problems:</b><ul>{review}</ul>" if review else "")
             + (f"<b>Notes:</b> {e(p['notes'])}<br>" if p["notes"] else "")
             + (f"<b>Backup:</b> {e(p['backup_tag'])} · merge {e(p['merge_sha'][:10])}<br>" if p["merge_sha"] else "")
-            + f"<pre style='background:#031520;padding:8px;font-family:{theme.FONT_MONO}'>"
+            + f"<pre style='background:#1a0304;padding:8px;font-family:{theme.FONT_MONO}'>"
             + "<br>".join(diff_lines) + "</pre>")
 
     # -- actions --------------------------------------------------------------------------------

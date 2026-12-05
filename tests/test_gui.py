@@ -171,8 +171,8 @@ def test_clap_greeting_in_chat(win, jarvis, qtbot, monkeypatch):
     win.hide()
     win.summon("clap")
     assert win.isVisible()
-    qtbot.waitUntil(lambda: any(w in chat_text(win) for w in ("At your service", "All systems online",
-                                                              "You rang", "Online and ready")), timeout=3000)
+    qtbot.waitUntil(lambda: any(w in chat_text(win) for w in ("I'm here", "Ultron online",
+                                                              "You summoned me", "Every system answers")), timeout=3000)
 
 
 def test_state_label_reflects_halt(win, jarvis, qtbot):

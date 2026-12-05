@@ -186,7 +186,7 @@ class CommandPage(QWidget):
         self.s = services
         self.snap: dict | None = None
         lay = QVBoxLayout(self)
-        lay.addWidget(page_title("Command center", "Everything JARVIS is doing, read live from its records. "
+        lay.addWidget(page_title("Command center", "Everything ULTRON is doing, read live from its records. "
                                                    "Click a panel to open it."))
         self.strip = QGridLayout()
         self.strip.setSpacing(6)
@@ -195,7 +195,7 @@ class CommandPage(QWidget):
 
         cmd = QHBoxLayout()
         self.command = QLineEdit()
-        self.command.setPlaceholderText("Tell JARVIS what to do…  (Enter sends it to the chat)")
+        self.command.setPlaceholderText("Tell ULTRON what to do…  (Enter sends it to the chat)")
         self.command.returnPressed.connect(self._submit)
         go = QPushButton("Send")
         go.setObjectName("primary")

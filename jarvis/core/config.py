@@ -33,7 +33,7 @@ MODELS_DIR = DATA_DIR / "models"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 
 DEFAULTS: dict[str, Any] = {
-    "assistant_name": "JARVIS",
+    "assistant_name": "ULTRON",
     "user_name": "",
     # How JARVIS addresses you in conversation ("sir", "boss", your name...). Empty = your name, else "sir".
     "persona": {"address": "sir"},
@@ -169,6 +169,8 @@ class Settings:
                     # utf-8-sig: Notepad and PowerShell may save the file with a byte-order mark
                     user = json.loads(self.path.read_text(encoding="utf-8-sig"))
                     self._data = _merge(DEFAULTS, user)
+                    if str(self._data.get("assistant_name", "")).upper() == "JARVIS":
+                        self._data["assistant_name"] = "ULTRON"     # 2.14: the old default name becomes Ultron
                 except (OSError, ValueError) as e:
                     # Keep the user's broken file instead of silently overwriting it on the next save.
                     backup = self.path.with_suffix(".broken.json")

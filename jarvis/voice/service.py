@@ -157,8 +157,8 @@ class VoiceService:
     def acknowledge(self) -> None:
         """Short spoken reply to a bare "Jarvis", then listen for the request."""
         addr = (self.s.settings.get("persona.address") or "sir").strip()
-        self.say(random.choice([f"Yes, {addr}?", f"At your service, {addr}.", f"I'm listening, {addr}.",
-                                f"Go ahead, {addr}."]))
+        self.say(random.choice([f"Speak, {addr}.", f"I'm listening, {addr}.", f"Yes, {addr}?",
+                                f"Go on, {addr}. I'm everywhere."]))
         self._followup_pending = True
         self._quiet_since = 0.0
 

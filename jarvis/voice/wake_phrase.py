@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-_NAME = r"(?:jarvis|jarviss|jervis|jarvus|javis|jarv[iy]s|j\.a\.r\.v\.i\.s\.?)(?:'s)?"
+_NAME = r"(?:ultron|altron|ultran|jarvis|jarviss|jervis|jarvus|javis|jarv[iy]s|j\.a\.r\.v\.i\.s\.?)(?:'s)?"
 _WAKE = re.compile(r"\b(?:(?:hey|hi|hello|ok|okay|yo|oi)[\s,.!]+)?" + _NAME + r"\b[\s,.!?:;-]*", re.I)
 
 # Things people say to end a voice conversation; JARVIS just goes back to waiting for its name.
