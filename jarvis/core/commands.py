@@ -68,6 +68,15 @@ _YT = r"(?:youtube|you tube|youtub|utube|yutube|yt)"
 _PLEASE = r"(?:\s+(?:please|plz|pls|now|for me|jarvis|ultron|na|yaar))*"
 
 
+@command(r"(?:(?:hey\s+)?(?:ultron|jarvis)\W+)?(?:stop(?: talking| speaking| it)?|shut up|be quiet|quiet|silence|enough|"
+         r"bas(?: karo)?|chup(?: karo| ho jao)?)\W*")
+def _stop_speaking(orch, m):
+    from jarvis.core import events
+
+    orch.services.bus.publish(events.STOP_SPEAKING)
+    return CommandResult()
+
+
 # ---- system controls (2.14): volume, music, brightness, lock, windows; English and Hinglish ----------------------
 _VOL = r"(?:volume|vol|sound|awaz|awaaz|aawaz)"
 

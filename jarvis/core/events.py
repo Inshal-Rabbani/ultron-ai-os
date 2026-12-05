@@ -72,3 +72,4 @@ NOTIFICATION = "notify"                  # title, text
 MONITOR_ALERT = "monitor.alert"          # level, text, source
 INSIGHTS_UPDATED = "proactive.insights"  # found, new, resolved (V2.10 proactive scan finished)
 OBJECTIVE_UPDATED = "objective.updated"  # id, status, phase (V2.13 objectives)
+STOP_SPEAKING = "voice.stop_speaking"   # the user said or typed "stop": cut the current speech (2.14)

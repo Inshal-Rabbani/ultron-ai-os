@@ -53,6 +53,7 @@ def test_speech_without_the_name_is_ignored(voice):
 
 
 def test_no_spotting_while_ultron_speaks_or_when_switched_off(voice):
+    voice.s.settings.set("voice.barge_in", False, persist=False)   # barge-in has its own tests (test_barge_in.py)
     voice.tts.speaking = True
     assert _say(voice, "Ultron, open YouTube.").calls == 0
     voice.tts.speaking = False

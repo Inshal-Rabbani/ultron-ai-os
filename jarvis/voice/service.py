@@ -18,7 +18,7 @@ import numpy as np
 from jarvis.core import events
 from jarvis.voice.stt import Transcriber
 from jarvis.voice.tts import create_tts, piper_voice_path
-from jarvis.voice.wake_phrase import is_dismissal, is_empty_command, split_wake, wake_at_start
+from jarvis.voice.wake_phrase import is_dismissal, is_empty_command, is_stop, split_wake, wake_at_start
 
 if TYPE_CHECKING:
     from jarvis.core.orchestrator import Orchestrator
@@ -110,6 +110,12 @@ class VoiceService:
         self._spot_start = 0.0
         self._spotting = False
         self._last_speech = -1e9
+        # Barge-in (2.14): while JARVIS speaks, the last ~2.4 s of microphone audio is checked about once a second
+        # for "stop" / "Ultron stop" / a new "Ultron, ..." request.
+        self._barge: "deque[np.ndarray]" = deque(maxlen=int(2.4 * RATE / FRAME))
+        self._barge_next = 0.0
+        self._speaking_text = ""
+        self._unsub_quiet = services.bus.subscribe(events.STOP_SPEAKING, lambda e: self.interrupt())
         self._unsub = services.bus.subscribe(events.CHAT_MESSAGE, self._on_chat)
         self._unsub_stop = services.bus.subscribe(events.EMERGENCY_STOP, lambda e: self.interrupt() if e.data.get("active") else None)
 
@@ -139,6 +145,7 @@ class VoiceService:
 
     def say(self, text: str) -> None:
         self.start_output()
+        self._speaking_text = (self._speaking_text + " " + text)[-1500:] if self._tts_busy() else text
         self.tts.say(text)
 
     def interrupt(self) -> None:
@@ -322,6 +329,7 @@ class VoiceService:
             settled = self._wake_frames >= 20
             talking = now - self._last_speech < 1.2   # faint hits on room noise alone are junk
             self._spot_step(f32, now)
+            self._barge_step(f32, now)
             if score >= strong or (faint > 0 and score >= faint and settled and talking and not self._tts_busy()):
                 kind = "wake" if score >= strong else "maybe"
                 self._spot = None
@@ -369,6 +377,47 @@ class VoiceService:
             if 0.3 <= dur < 8.0 and not self._spotting:
                 self._spotting = True
                 self._spot_submit(audio)
+
+    def _barge_step(self, f32: "np.ndarray", now: float) -> None:
+        """While JARVIS is speaking: keep a rolling window of microphone audio and check it about once a second."""
+        if not self._tts_busy() or not self.s.settings.get("voice.barge_in", True):
+            self._barge.clear()
+            return
+        self._barge.append(f32)
+        if now < self._barge_next or self._spotting or len(self._barge) < 8:
+            return
+        self._barge_next = now + 1.0
+        self._spotting = True
+        self._barge_submit(np.concatenate(list(self._barge)))
+
+    def _barge_submit(self, audio: "np.ndarray") -> None:
+        threading.Thread(target=self._barge_check, args=(audio,), daemon=True).start()
+
+    def _barge_check(self, audio: "np.ndarray") -> str:
+        try:
+            text = self.stt.transcribe(audio)
+        except Exception:  # noqa: BLE001
+            log.exception("barge-in: transcription failed")
+            return "ignored"
+        finally:
+            self._spotting = False
+        if not text or not self._tts_busy():
+            return "ignored"
+        if is_stop(text, self._speaking_text):
+            self.interrupt()
+            self._barge.clear()
+            self._followup_pending = False
+            self.s.activity("voice", "wake", "Stopped talking: you said " + repr(text[:40]))
+            return "stopped"
+        has, rest = split_wake(text)
+        if wake_at_start(text) and rest and rest.lower()[:20] not in self._speaking_text.lower():
+            if split_wake(self._speaking_text)[0]:
+                return "ignored"              # JARVIS is saying its own name: that's an echo, not the user
+            self.interrupt()
+            self._barge.clear()
+            self.s.activity("voice", "wake", "Interrupted for: " + text[:60])
+            return self.handle_transcript(text, "maybe")
+        return "ignored"
 
     def _spot_submit(self, audio: "np.ndarray") -> None:
         threading.Thread(target=self._spot_check, args=(audio,), daemon=True).start()

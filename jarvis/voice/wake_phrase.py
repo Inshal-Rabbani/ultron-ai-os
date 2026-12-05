@@ -16,6 +16,26 @@ _DISMISS = re.compile(r"^(?:no|nope|nothing|stop|cancel|never ?mind|that'?s (?:a
                       r"dhanyavaad)[\s.!]*$", re.I)
 
 
+_STOP_WORDS = (r"(?:stop(?: it| talking| speaking| now)?|shut up|be quiet|quiet|silence|enough|that'?s enough|"
+               r"bas(?: karo| kar| kar do)?|chup(?: karo| kar| ho jao| raho)?|ruko|ruk jao|band karo|wait|hold on)")
+_STOP_ALONE = re.compile(r"^\W*(?:(?:hey|ok|okay)\W+)?(?:" + _NAME + r"\W+)?" + _STOP_WORDS + r"\W*$", re.I)
+_STOP_NAMED = re.compile(r"\b" + _NAME + r"\W+" + _STOP_WORDS + r"\b", re.I)
+
+
+def is_stop(text: str, speaking: str = "") -> bool:
+    """The user wants the voice to stop: 'stop', 'Ultron stop', 'shut up', 'bas karo'. While JARVIS speaks the
+    microphone also hears JARVIS itself, so a stop word that JARVIS is saying right now only counts with the name."""
+    text = (text or "").strip()
+    if not text:
+        return False
+    if _STOP_NAMED.search(text):
+        return not _STOP_NAMED.search(speaking or "")
+    if _STOP_ALONE.match(text):
+        said = re.sub(r"\W+", " ", text.lower()).strip()
+        return said not in re.sub(r"\W+", " ", (speaking or "").lower())
+    return False
+
+
 def wake_at_start(text: str) -> bool:
     """The name opens the sentence ("Ultron, open YouTube", "hey Ultron"), not just appears in it ("I watched the
     Ultron movie"). Used for speech checked for the name without a wake-word model hit."""

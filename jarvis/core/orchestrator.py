@@ -117,6 +117,7 @@ class Orchestrator:
             if cmd.task:
                 cmd.task.source = source
                 return self.services.tasks.submit(cmd.task, on_done=self._report_plan_task)
+            return None                       # handled silently (e.g. "stop" cut the voice)
 
         router = self.services.router
         provider = router.active_provider() if router else None
