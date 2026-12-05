@@ -68,6 +68,70 @@ _YT = r"(?:youtube|you tube|youtub|utube|yutube|yt)"
 _PLEASE = r"(?:\s+(?:please|plz|pls|now|for me|jarvis|ultron|na|yaar))*"
 
 
+# ---- system controls (2.14): volume, music, brightness, lock, windows; English and Hinglish ----------------------
+_VOL = r"(?:volume|vol|sound|awaz|awaaz|aawaz)"
+
+
+@command(r"(?:set\s+)?(?:the\s+)?" + _VOL + r"\s+(?:to\s+|at\s+)?(?P<n>\d{1,3})\s*(?:%|percent)?" + _PLEASE)
+def _volume_set(orch, m):
+    return _tool_task(f"Volume {m.group('n')}%", "volume", {"action": "set", "level": int(m.group("n"))})
+
+
+@command(r"(?:turn\s+)?(?:the\s+)?" + _VOL + r"\s+(?P<dir>up|down|louder|lower|badhao|badha do|kam karo|kam kar do|"
+         r"increase|decrease)(?:\s+by\s+(?P<n>\d{1,2}))?" + _PLEASE
+         + r"|(?P<dir2>increase|decrease|raise|lower|turn up|turn down)\s+(?:the\s+)?" + _VOL + _PLEASE)
+def _volume_step(orch, m):
+    d = (m.group("dir") or m.group("dir2")).lower()
+    up = d in ("up", "louder", "badhao", "badha do", "increase", "raise", "turn up")
+    args = {"action": "up" if up else "down"}
+    if m.group("n"):
+        args["level"] = int(m.group("n"))
+    return _tool_task(f"Volume {args['action']}", "volume", args)
+
+
+@command(r"(?P<un>un)?mute(?:\s+(?:the\s+)?(?:sound|volume|audio|speakers?|pc|laptop))?" + _PLEASE)
+def _mute(orch, m):
+    return _tool_task("Unmute" if m.group("un") else "Mute", "volume", {"action": "unmute" if m.group("un") else "mute"})
+
+
+@command(r"(?P<a>pause|play|resume|stop|next|skip|previous|prev|last)(?:\s+(?:the\s+)?(?:music|song|track|video|"
+         r"gaana|gana|playback|it))?" + _PLEASE + r"|(?P<a2>next|previous|agla|pichla)\s+(?:song|track|gaana|gana)"
+         + _PLEASE)
+def _media(orch, m):
+    a = (m.group("a") or m.group("a2")).lower()
+    action = {"pause": "play_pause", "play": "play_pause", "resume": "play_pause", "stop": "stop", "next": "next",
+              "skip": "next", "agla": "next", "previous": "previous", "prev": "previous", "last": "previous",
+              "pichla": "previous"}[a]
+    if m.group(0).strip().lower() in ("stop", "play", "resume", "next", "last", "previous", "skip"):
+        raise _NoMatch                     # one bare word is too vague (the task? a song?): the AI decides
+    return _tool_task(f"Media: {action}", "media_control", {"action": action})
+
+
+@command(r"(?:set\s+)?(?:the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(?P<n>\d{1,3})\s*(?:%|percent)?" + _PLEASE
+         + r"|(?:screen\s+)?brightness\s+(?P<dir>up|down|badhao|kam karo|increase|decrease)" + _PLEASE)
+def _brightness(orch, m):
+    if m.group("n"):
+        return _tool_task(f"Brightness {m.group('n')}%", "brightness", {"action": "set", "level": int(m.group("n"))})
+    up = m.group("dir").lower() in ("up", "badhao", "increase")
+    return _tool_task(f"Brightness {'up' if up else 'down'}", "brightness", {"action": "up" if up else "down"})
+
+
+@command(r"lock(?:\s+(?:the|my))?\s+(?:computer|pc|laptop|screen|system)" + _PLEASE)
+def _lock(orch, m):
+    return _tool_task("Lock the computer", "power", {"action": "lock"})
+
+
+@command(r"cancel(?:\s+the)?\s+(?:shutdown|shut down|restart)" + _PLEASE)
+def _cancel_shutdown(orch, m):
+    return _tool_task("Cancel the shutdown", "power", {"action": "cancel"})
+
+
+@command(r"(?:minimi[sz]e (?:all|everything)(?: windows)?|show (?:the |me the )?desktop)" + _PLEASE)
+def _minimize_all(orch, m):
+    return _tool_task("Minimise all windows", "window_state", {"action": "minimize_all"})
+
+
+
 def _search_task(site: str, q: str) -> CommandResult:
     from urllib.parse import quote_plus
 
@@ -257,7 +321,7 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), screenshots, system status, an overview of everything ('overview'), 'test providers' and "
+        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, system status, an overview of everything ('overview'), 'test providers' and "
         "'provider status' (AI, search and voice services, usage), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
