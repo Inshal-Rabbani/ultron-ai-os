@@ -138,6 +138,11 @@ def coerce_args(schema: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# Tasks the user started (typed, spoken, from the UI, an objective or a retry of one). Not: schedules, watchers,
+# background jobs, crash recovery or learned routines, which run while the user may not be watching.
+USER_SOURCES = {"chat", "voice", "user", "ui", "objective", "failover"}
+
+
 def execute_tool(services: "Services", name: str, args: dict[str, Any], agent: str,
                  task_id: str | None = None) -> ToolResult:
     """Authorize, run and verify a tool call. Never raises except EmergencyStop."""
@@ -158,7 +163,10 @@ def execute_tool(services: "Services", name: str, args: dict[str, Any], agent: s
     ctx = ToolContext(services, agent, task_id)
     try:
         force = bool(t.force_ask and t.force_ask(accepted))
-        services.security.authorize(agent, name, risk, summary, accepted, task_id, force_ask=force)
+        task = services.tasks.tasks.get(task_id) if task_id and getattr(services, "tasks", None) else None
+        user_task = task is not None and task.source in USER_SOURCES
+        services.security.authorize(agent, name, risk, summary, accepted, task_id, force_ask=force,
+                                    user_task=user_task)
     except PermissionDenied as e:
         services.activity(agent, "denied", str(e), task_id)
         return ToolResult(False, f"Permission denied: {e}. Do not retry this action; tell the user.")

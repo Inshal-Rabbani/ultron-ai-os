@@ -62,6 +62,23 @@ Also checked, no change needed:
 * **Objectives** run every step through `execute_tool` like any task. Starting and controlling them is limited to the user (chat, voice, UI); agents get `list_objectives` and `objective_status` only. The engine is on the self-improvement protected list.
 * **Database:** a quick integrity check at start-up stops JARVIS on a damaged database instead of writing more into it. Daily backups use SQLite's backup API, refuse to copy a damaged database, are verified and keep the newest 7. Restoring is manual and the user's decision.
 
+## Obey mode (2.14)
+
+The user asked for an assistant that doesn't ask before acting. **Obey mode** (off by default) is switched on only
+by the user: the checkbox on the Permissions page, or their own typed or spoken words ("obey mode on", "full power
+mode on"). Agents, schedules and tasks can't switch it. While it is on, tool calls in tasks the user started (chat,
+voice, UI, objectives) run without approval prompts. Still enforced:
+
+* financial actions are denied (there is no tool that spends money);
+* the never-allowed blocklist (Defender, firewall, UAC, boot config, shadow copies, formatting, credential dumping,
+  download-and-execute, system folders, secret files) and the dangerous-command blocklist;
+* tasks that read content with a suspected prompt injection go back to asking, so a web page can't use obey mode;
+* schedules, watchers and background jobs keep asking;
+* every action is in the audit log, and the emergency stop works as before.
+
+**Risk:** with obey mode on, a misunderstood command can delete, overwrite or send something without a chance to
+stop it first. Deletions go to the Recycle Bin where the tool supports it. Turn it off for anything delicate.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

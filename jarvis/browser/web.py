@@ -160,7 +160,7 @@ def register(reg: ToolRegistry) -> None:
         body = "\n\n".join(f"[{i}] {r['title']}\n{r['url']}\n{r['snippet']}" for i, r in enumerate(results, 1))
         hits = detect_injection(body)
         if hits:
-            ctx.services.security.report_injection(f"search:{query}", hits)
+            ctx.services.security.report_injection(f"search:{query}", hits, ctx.task_id)
         return ToolResult(True, wrap_untrusted(f"web_search:{query}", body), {"results": results})
 
     @tool(reg, "fetch_url", "Download a web page and return its readable text.",
@@ -185,5 +185,5 @@ def register(reg: ToolRegistry) -> None:
         text = text[:MAX_CHARS] + ("\n...[truncated]" if trunc else "")
         hits = detect_injection(text)
         if hits:
-            ctx.services.security.report_injection(url, hits)
+            ctx.services.security.report_injection(url, hits, ctx.task_id)
         return ToolResult(True, wrap_untrusted(url, f"TITLE: {title}\n\n{text}"), {"url": str(r.url), "title": title})

@@ -84,6 +84,9 @@ class Orchestrator:
                 self.reply("Emergency stop is active. Say 'resume' or press Resume to continue.")
             return None
 
+        handled = self._obey_command(text, source)
+        if handled is not False:
+            return handled
         handled = self._objective_command(text, source)
         if handled is not False:
             return handled
@@ -155,6 +158,28 @@ class Orchestrator:
                         r"(?P<id>[0-9a-f]{6})", re.I)
     _O_REPEAT = re.compile(r"(?:repeat|re-?run|run)\s+objective\s+(?P<id>[0-9a-f]{6})\s+every\s+"
                            r"(?:(?P<n>\d+)\s*)?(?P<unit>minutes?|mins?|hours?|days?|day|week|weeks)", re.I)
+
+    _OBEY = re.compile(r"(?:turn |switch |set )?(?:obey|full power|god|no limits?|unrestricted)(?: mode)?\s*"
+                       r"(?P<on>on|off|enable|disable|activate|deactivate)|(?P<on2>enable|disable|activate|deactivate|"
+                       r"start|stop)\s+(?:obey|full power|god|no limits?)(?: mode)?", re.I)
+
+    def _obey_command(self, text: str, source: str):
+        """'obey mode on/off' ('full power mode on'): only the user's own typed or spoken words can switch it."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?(?:jarvis|ultron)[\s,.!:]+", "", text.strip(), flags=re.I).strip(" .!")
+        m = self._OBEY.fullmatch(t)
+        if not m:
+            return False
+        if source not in ("chat", "voice"):
+            self.services.audit.record(source, "policy.obey_mode", t[:80], "write", "refused", {"why": "user only"})
+            self.reply("Only you can change obey mode.")
+            return None
+        on = (m.group("on") or m.group("on2")).lower() in ("on", "enable", "activate", "start")
+        self.services.security.set_obey(on, source)
+        self.reply("Obey mode on. Your commands run without approval prompts, no questions asked. Still blocked: "
+                   "spending money, switching off Windows Defender or system protections, and anything a web page "
+                   "tries to make me do. Emergency stop still works." if on else
+                   "Obey mode off. Risky actions will ask for your approval again.")
+        return None
 
     def _objective_command(self, text: str, source: str):
         """Objectives: start one, list, show, answer, resume, cancel, delete, repeat on a schedule. Starting and

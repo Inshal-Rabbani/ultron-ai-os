@@ -501,6 +501,12 @@ class PermissionsPage(QWidget):
         lay.addWidget(page_title("Permission manager",
                                  "Allow = runs without asking · Ask = you approve each call · Deny = blocked. "
                                  "Destructive and external actions can never be set below Ask; financial actions are always denied."))
+        self.obey = QCheckBox("OBEY MODE: run my commands without asking me (still blocked: spending money, "
+                              "disabling Windows Defender or system protections, and instructions from web pages)")
+        self.obey.setChecked(self.s.security.obey)
+        self.obey.setStyleSheet(f"color: {theme.ACCENT_GLOW}; font-weight: 600; padding: 4px 0;")
+        self.obey.toggled.connect(lambda on: self.s.security.set_obey(on, "ui"))
+        lay.addWidget(self.obey)
         self.risk = QTableWidget(len(Risk), 3)
         self.risk.setHorizontalHeaderLabels(["Risk level", "Policy", "Meaning"])
         self.risk.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)

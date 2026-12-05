@@ -128,7 +128,7 @@ def register(reg: ToolRegistry) -> None:
         final, title, text = BROWSER.call(go)
         hits = detect_injection(text)
         if hits:
-            ctx.services.security.report_injection(final, hits)
+            ctx.services.security.report_injection(final, hits, ctx.task_id)
         return ToolResult(True, wrap_untrusted(final, f"TITLE: {title}\nURL: {final}\n\n{text}"), {"url": final},
                           bool(title or text), f"page loaded: {final}")
 

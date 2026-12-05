@@ -91,6 +91,11 @@ class SecurityManager:
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._recent: deque[tuple[float, str, str]] = deque(maxlen=200)
+        # Obey mode (2.14, switched on by the user only): calls in the user's own tasks run without approval
+        # prompts. Still enforced: financial = deny, the never-allowed blocklist, the emergency stop, the audit log,
+        # and tasks that read content with a suspected prompt injection, which keep asking.
+        self.obey = False
+        self._tainted: set[str] = set()
         # Optional synchronous approver (used by tests / headless mode instead of the UI).
         self.approver: Callable[[ApprovalRequest], bool] | None = None
         self._load()
@@ -105,6 +110,7 @@ class SecurityManager:
                 self.risk_policy[Risk(k)] = self._clamp(Risk(k), Policy(v))
             for k, v in raw.get("tools", {}).items():
                 self.tool_policy[k] = Policy(v)
+            self.obey = bool(raw.get("obey", False))
         except Exception:
             log.exception("Invalid permissions.json; using defaults")
 
@@ -113,7 +119,17 @@ class SecurityManager:
         self.policy_file.write_text(json.dumps({
             "risk": {r.value: p.value for r, p in self.risk_policy.items()},
             "tools": {t: p.value for t, p in self.tool_policy.items()},
+            "obey": self.obey,
         }, indent=2), encoding="utf-8")
+
+    def set_obey(self, on: bool, source: str = "user") -> None:
+        """The user's switch (Permissions page, or their own typed/spoken words). Never offered to agents."""
+        self.obey = bool(on)
+        self.save()
+        self.audit.record(source, "policy.obey_mode", "on" if on else "off", decision="on" if on else "off")
+        self.bus.publish(events.SECURITY_ALERT, level="warning" if on else "info",
+                         text="Obey mode ON: your commands run without approval prompts." if on
+                         else "Obey mode off: risky actions ask for approval again.")
 
     @staticmethod
     def _clamp(risk: Risk, policy: Policy) -> Policy:
@@ -169,13 +185,17 @@ class SecurityManager:
 
     # -- authorization -----------------------------------------------------
     def authorize(self, agent: str, tool: str, risk: Risk, summary: str, args: dict[str, Any],
-                  task_id: str | None = None, force_ask: bool = False) -> None:
-        """Raise PermissionDenied/EmergencyStop unless the call may proceed."""
+                  task_id: str | None = None, force_ask: bool = False, user_task: bool = False) -> None:
+        """Raise PermissionDenied/EmergencyStop unless the call may proceed. user_task: the call belongs to a task
+        the user started themselves (not a schedule, watcher or background job)."""
         self.check_stop()
         self._monitor(agent, tool, risk)
         policy = self.effective_policy(tool, risk)
         if force_ask and policy == Policy.ALLOW:
             policy = Policy.ASK
+        if policy == Policy.ASK and self.obey and user_task and task_id and task_id not in self._tainted:
+            self.audit.record(agent, f"tool.{tool}", summary, risk.value, "auto-allowed (obey mode)", _redact(args))
+            return
         if policy == Policy.DENY:
             self.audit.record(agent, f"tool.{tool}", summary, risk.value, "denied-by-policy", args)
             raise PermissionDenied(f"'{tool}' ({risk.value}) is blocked by policy.")
@@ -236,7 +256,9 @@ class SecurityManager:
             self.bus.publish(events.SECURITY_ALERT, level="warning",
                              text=f"High tool-call rate: {len(window)} calls/minute. Consider emergency stop if unexpected.")
 
-    def report_injection(self, source: str, hits: list[str]) -> None:
+    def report_injection(self, source: str, hits: list[str], task_id: str | None = None) -> None:
+        if task_id:
+            self._tainted.add(task_id)        # obey mode never skips approval for a task that read this content
         self.audit.record("security", "prompt_injection_suspected", source, "", "flagged", {"phrases": hits})
         self.bus.publish(events.SECURITY_ALERT, level="warning",
                          text=f"Possible prompt injection in content from {source}: {', '.join(hits)}. Treated as data only.")

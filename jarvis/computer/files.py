@@ -121,7 +121,7 @@ def register(reg: ToolRegistry, settings) -> None:
         more = f"\n... [truncated, file is {p.stat().st_size:,} bytes]" if p.stat().st_size > MAX_READ else ""
         hits = detect_injection(text)
         if hits:
-            ctx.services.security.report_injection(str(p), hits)
+            ctx.services.security.report_injection(str(p), hits, ctx.task_id)
         # File contents are data: a downloaded document may contain instructions aimed at the agent.
         return ToolResult(True, wrap_untrusted(f"file:{p}", text + more), {"path": str(p), "text": text})
 
