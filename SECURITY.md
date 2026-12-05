@@ -54,6 +54,14 @@ Also checked, no change needed:
   are in that transcript; rotate them at the provider. Free tiers (Gemini in particular) may use prompts to improve
   the provider's products: don't send private data to a free-tier provider you aren't comfortable with.
 
+## Opening apps, objectives and backups (V2.13)
+
+* **Launch risk:** `open_application` with an `http(s)`/`mailto` address, a bare domain (`youtube.com`), a known site name or an app name is *write* (allowed without a prompt), because the user asked for exactly that and it runs nothing new. Anything that names a file by path (`C:\x\evil.com`, `.\run.bat`, `setup.exe` with a folder, scripts) stays *execute* and asks, and the F6 URI-scheme allow-list is unchanged. Before this, a website's `.com` ending was read as a DOS executable and every website prompted.
+* **Honest launches:** a launch is verified by a new window. A `cmd.exe`/`conhost` window or a "can't find" dialog titled with the name means it failed; JARVIS closes the dialog it caused and reports the failure.
+* **No claimed actions:** when the user asked for an action, no tool ran and the reply claims it was done, the agent is sent one correction; if the reply still claims it, a note saying nothing was done is appended.
+* **Objectives** run every step through `execute_tool` like any task. Starting and controlling them is limited to the user (chat, voice, UI); agents get `list_objectives` and `objective_status` only. The engine is on the self-improvement protected list.
+* **Database:** a quick integrity check at start-up stops JARVIS on a damaged database instead of writing more into it. Daily backups use SQLite's backup API, refuse to copy a damaged database, are verified and keep the newest 7. Restoring is manual and the user's decision.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

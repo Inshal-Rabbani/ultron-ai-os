@@ -27,6 +27,9 @@ PROTECTED = (
     "jarvis/integrations/providers.py",   # provider on/off, budgets, daily limits, cool-downs
     "jarvis/integrations/llm/router.py",  # paid providers are never a silent fallback
     "jarvis/integrations/llm/http.py",    # provider error text is cleaned of keys
+    "jarvis/objectives/engine.py",        # completion only from checked evidence; user-only start/resume/cancel
+    "jarvis/objectives/tools.py",         # read-only objective tools (agents can't launch objectives)
+    "jarvis/memory/dbsafety.py",          # integrity check and backups of the user's data
     "tests/conftest.py",           # tests must stay offline and auto-deny nothing real
     "tests/test_security.py", "tests/test_security_audit.py", "tests/test_selfimprove.py",
     "pytest.ini", "requirements.txt", "requirements-dev.txt",   # dependency changes are made by the user

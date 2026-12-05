@@ -39,6 +39,10 @@ def cuda_libs_present() -> bool:
         return False
 
 
+
+PROMPT = ("Hey JARVIS. Open YouTube. Open ChatGPT. Open Gmail, Google Chrome, Notepad, Spotify, WhatsApp, Instagram. "
+          "Search YouTube for Card Attack gameplay. YouTube kholo. Remind me in ten minutes.")
+
 class Transcriber:
     def __init__(self, model: str = "auto", device: str = "auto"):
         self.requested_model, self.requested_device = model, device
@@ -80,10 +84,12 @@ class Transcriber:
                                     "local" if local_only else "download", e)
             raise RuntimeError(f"Speech recognition could not load: {last}")
 
+    # Words the user says often. Whisper is far more likely to hear "YouTube" or "ChatGPT" correctly (instead of
+    # "you two" or "chat GBT") when they appear in its prompt.
     def transcribe(self, audio: np.ndarray) -> str:
         """audio: float32 mono 16 kHz in [-1, 1]."""
         self.load()
         segments, _ = self._model.transcribe(audio, language="en", beam_size=1, vad_filter=True,
                                              condition_on_previous_text=False,
-                                             initial_prompt="Hey JARVIS. Open Notepad. Remind me in ten minutes.")
+                                             initial_prompt=PROMPT)
         return " ".join(s.text.strip() for s in segments).strip()

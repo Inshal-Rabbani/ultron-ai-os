@@ -70,8 +70,18 @@ def tasks(s: "Services", now: float) -> dict:
     failed = by.get("failed", 0) + by.get("interrupted", 0)
     lines.append(f"Last 24 h: {by.get('completed', 0)} completed, {by.get('unverified', 0)} unverified, "
                  f"{failed} failed or interrupted, {by.get('cancelled', 0)} cancelled")
+    waiting = 0
+    if s.store.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='objectives'"):
+        objs = {r["status"]: r["n"] for r in s.store.query("SELECT status, COUNT(*) AS n FROM objectives "
+                                                            "WHERE status IN ('running','queued','waiting','paused') "
+                                                            "GROUP BY status")}
+        waiting = objs.get("waiting", 0) + objs.get("paused", 0)
+        if objs:
+            lines.append("Objectives: " + ", ".join(f"{n} {k}" for k, n in sorted(objs.items())))
     head = f"{len(active)} running" if active else "No active tasks"
     status = "ok" if active else "idle"
+    if waiting:
+        status = "attention"
     if failed:
         status = "attention"
     return _sec("Tasks", "Tasks", status, head, lines)

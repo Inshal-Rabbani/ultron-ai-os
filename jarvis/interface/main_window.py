@@ -208,6 +208,9 @@ class MainWindow(QMainWindow):
         from jarvis.interface.providers_page import ProvidersPage
 
         self.providers_page = ProvidersPage(self.s)
+        from jarvis.interface.objectives_page import ObjectivesPage
+
+        self.objectives_page = ObjectivesPage(self.s)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
         self.monitor_page = MonitorPage(self.s)
@@ -215,7 +218,8 @@ class MainWindow(QMainWindow):
         self.settings_page.voice_toggled.connect(self._voice_enabled_changed)
         for name, page in [("🛰  Command center", self.command_page),
                            ("💬  Chat", self.chat), ("💡  Insights", self.insights_page),
-                           ("⚙  Tasks", self.tasks_page), ("🤖  Agents", self.agents_page),
+                           ("⚙  Tasks", self.tasks_page), ("🎯  Objectives", self.objectives_page),
+                           ("🤖  Agents", self.agents_page),
                            ("🧠  Memory", self.memory_page), ("🎓  Skills", self.skills_page),
                            ("🔎  Research", self.research_page),
                            ("💼  Business", self.business_page),
@@ -405,6 +409,8 @@ class MainWindow(QMainWindow):
             self.command_page.refresh()
         elif page is self.providers_page:
             self.providers_page.refresh()
+        elif page is self.objectives_page:
+            self.objectives_page.refresh()
 
     def _command_send(self, text: str):
         """The command center's command line: same path as the chat box, then show the conversation."""
@@ -545,7 +551,7 @@ class MainWindow(QMainWindow):
     # -- event handling ----------------------------------------------------------
     _COMMAND_TOPICS = {events.TASK_UPDATED, events.AGENT_ACTIVITY, events.MEMORY_CHANGED, events.INSIGHTS_UPDATED,
                        events.EMERGENCY_STOP, events.APPROVAL_REQUEST, events.APPROVAL_RESOLVED, events.MONITOR_ALERT,
-                       events.SECURITY_ALERT, events.PROVIDER_STATUS}
+                       events.SECURITY_ALERT, events.PROVIDER_STATUS, events.OBJECTIVE_UPDATED}
 
     def _on_event(self, topic: str, d: dict):
         if topic in self._COMMAND_TOPICS:
@@ -630,6 +636,9 @@ class MainWindow(QMainWindow):
             self.summon(d.get("reason", ""))
         elif topic == events.VOICE_TRANSCRIPT:
             self.chat.typing.setText(f"Heard: {d['text']}")
+        elif topic == events.OBJECTIVE_UPDATED:
+            if self.stack.currentWidget() is self.objectives_page:
+                self.objectives_page.refresh()
         elif topic == events.INSIGHTS_UPDATED:
             self._update_insight_badge()
             if self.stack.currentWidget() is self.insights_page:

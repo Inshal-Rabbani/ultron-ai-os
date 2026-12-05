@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import psutil
 
 from jarvis.core.tools import ToolContext, ToolRegistry, ToolResult, tool
-from jarvis.security.guard import SAFE_URI_SCHEMES, is_executable_target, uri_scheme
+from jarvis.security.guard import EXECUTABLE_EXTS, SAFE_URI_SCHEMES, is_executable_target, uri_scheme
 from jarvis.security.permissions import Risk
 
 try:
@@ -28,6 +29,51 @@ ALIASES = {
     "terminal": "wt.exe", "windows terminal": "wt.exe", "settings": "ms-settings:", "snipping tool": "snippingtool.exe",
     "word": "winword", "excel": "excel", "powerpoint": "powerpnt", "outlook": "outlook",
     "spotify": "spotify", "discord": "discord", "obs": "obs64",
+}
+
+# Websites people name like apps ("open YouTube"). An installed app with the same name (a Start Menu entry) wins.
+WEBSITES = {
+    "youtube": "https://www.youtube.com", "yt": "https://www.youtube.com", "youtube music": "https://music.youtube.com",
+    "youtube studio": "https://studio.youtube.com", "chatgpt": "https://chatgpt.com", "chat gpt": "https://chatgpt.com",
+    "gmail": "https://mail.google.com", "google": "https://www.google.com", "google drive": "https://drive.google.com",
+    "google docs": "https://docs.google.com", "google sheets": "https://sheets.google.com",
+    "google maps": "https://maps.google.com", "google calendar": "https://calendar.google.com",
+    "gemini": "https://gemini.google.com", "claude": "https://claude.ai", "github": "https://github.com",
+    "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com", "twitter": "https://x.com",
+    "linkedin": "https://www.linkedin.com", "reddit": "https://www.reddit.com", "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com", "wikipedia": "https://www.wikipedia.org",
+    "twitch": "https://www.twitch.tv", "whatsapp": "https://web.whatsapp.com", "spotify": "https://open.spotify.com",
+    "discord": "https://discord.com/app", "outlook": "https://outlook.live.com", "canva": "https://www.canva.com",
+}
+BROWSERS = {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe",
+            "iexplore.exe", "applicationframehost.exe"}
+_SUFFIX = re.compile(r"\s+(?:web\s?site|site|web\s?app|app|application|in (?:the |my )?browser)$", re.I)
+_DOMAIN = re.compile(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:/\S*)?", re.I)
+
+def _is_domain(k: str) -> bool:
+    """'youtube.com', 'github.com/x': a web address. A file name like 'invoice.hta' or 'run.bat' is not one, even
+    though its extension looks like a top-level domain ('.com' is the exception: sites far outnumber DOS programs)."""
+    if not _DOMAIN.fullmatch(k):
+        return False
+    ext = "." + k.split("/", 1)[0].rsplit(".", 1)[-1].lower()
+    return ext == ".com" or ext not in EXECUTABLE_EXTS
+
+
+# Typed and spoken variants that similarity matching alone can miss (keys are lower case, letters and digits only).
+SPOKEN = {
+    "utube": "youtube", "youtub": "youtube", "yutube": "youtube", "youtoob": "youtube", "yotube": "youtube",
+    "youtubee": "youtube", "youtubr": "youtube", "youtuve": "youtube", "yt": "youtube", "utub": "youtube",
+    "chatgbt": "chatgpt", "chatgtp": "chatgpt", "chatgp": "chatgpt", "chadgpt": "chatgpt", "chatgpd": "chatgpt",
+    "chatjpt": "chatgpt", "chatgbd": "chatgpt", "chartgpt": "chatgpt", "chatgpg": "chatgpt", "chatgdp": "chatgpt",
+    "chatcpt": "chatgpt", "chatjbt": "chatgpt", "chatgptt": "chatgpt", "gpt": "chatgpt", "openai": "chatgpt",
+    "jimail": "gmail", "gemail": "gmail", "gmial": "gmail", "gamil": "gmail", "gmai": "gmail",
+    "insta": "instagram", "instagaram": "instagram", "instragram": "instagram", "fb": "facebook",
+    "whatsap": "whatsapp", "watsapp": "whatsapp", "whatapp": "whatsapp", "watsap": "whatsapp",
+    "notpad": "notepad", "notepade": "notepad", "nodepad": "notepad", "calci": "calculator", "calcu": "calculator",
+    "calculater": "calculator", "calculator": "calculator", "crome": "chrome", "chorme": "chrome", "googlechrom": "chrome",
+    "spotfy": "spotify", "spotifi": "spotify", "discort": "discord", "netflex": "netflix", "gogle": "google",
+    "googel": "google", "githab": "github", "gitub": "github", "vscode": "vs code", "settin": "settings",
+    "setting": "settings", "fileexplorer": "file explorer", "myfiles": "file explorer", "thispc": "file explorer",
 }
 
 START_MENU_DIRS = [
@@ -48,12 +94,53 @@ def start_menu_entries() -> dict[str, Path]:
     return entries
 
 
-def resolve_app(name: str) -> tuple[str, str]:
-    """Return (target, how). target is something os.startfile can open."""
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def understand_name(name: str) -> str:
+    """The app or website the user most likely meant, despite typos, spacing and mis-heard speech ('chat gbt',
+    'you tube', 'notpad'). Returns a known name, or the cleaned input when nothing is close enough."""
+    key = _SUFFIX.sub("", name.lower().strip().removesuffix(".exe")).strip()
+    n = _norm(key)
+    if not n:
+        return key
+    if n in SPOKEN:
+        return SPOKEN[n]
+    known: dict[str, str] = {}
+    for k in list(WEBSITES) + list(ALIASES) + list(start_menu_entries()):
+        known.setdefault(_norm(k), k)
+    if n in known:
+        return known[n]
+    if len(n) >= 4:
+        close = difflib.get_close_matches(n, list(known), n=1, cutoff=0.8)
+        if close:
+            return known[close[0]]
+    return key
+
+
+def is_site_name(n: str) -> bool:
+    """'youtube.com', 'www.github.com/x': a web address without its https:// (never a path)."""
+    k = _SUFFIX.sub("", n.lower().strip()).strip()
+    return _is_domain(k) and "\\" not in n and not n.startswith((".", "/"))
+
+
+def resolve_app(name: str, _understood: bool = False) -> tuple[str, str]:
+    """Return (target, how). target is something os.startfile can open. how is 'website' for a web address."""
     key = name.lower().strip().removesuffix(".exe")
     entries = start_menu_entries()
     if key in entries:
         return str(entries[key]), "start menu"
+    site = _SUFFIX.sub("", key).strip()
+    if site in WEBSITES and not (key in ALIASES and ALIASES[key] in entries) and site not in entries:
+        return WEBSITES[site], "website"
+    if _is_domain(site):
+        return "https://" + site, "website"
+    if not _understood:                                  # typos and mis-heard names ("chat gbt", "you tube")
+        meant = understand_name(name)
+        if meant and meant != site and meant != key:
+            target, how = resolve_app(meant, True)
+            return target, f"{how}, understood '{name}' as '{meant}'"
     if key in ALIASES:
         alias = ALIASES[key]
         if alias in entries:
@@ -80,7 +167,12 @@ def list_top_windows() -> list[dict]:
                 pname = psutil.Process(pid).name()
             except psutil.Error:
                 pname = "?"
-            out.append({"hwnd": hwnd, "title": win32gui.GetWindowText(hwnd), "pid": pid, "process": pname})
+            try:
+                cls = win32gui.GetClassName(hwnd)
+            except Exception:  # noqa: BLE001
+                cls = ""
+            out.append({"hwnd": hwnd, "title": win32gui.GetWindowText(hwnd), "pid": pid, "process": pname,
+                        "cls": cls})
         return True
 
     win32gui.EnumWindows(cb, None)
@@ -138,11 +230,49 @@ def focus(hwnd: int) -> bool:
         return False
 
 
+def bring_to_front(hwnd: int) -> bool:
+    """focus(); if Windows' foreground lock keeps the window behind, minimise and restore it (a window that is
+    restored comes to the top). Never sends key presses."""
+    if focus(hwnd):
+        return True
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE
+        user32.ShowWindow(hwnd, 9)   # SW_RESTORE
+        time.sleep(0.2)
+        return focus(hwnd) or user32.GetForegroundWindow() == hwnd
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def launch_failed_window(w: dict, name: str) -> bool:
+    """A window that shows the launch failed rather than the app: a command-prompt window, or the shell's
+    'Windows cannot find ...' dialog (it carries the name that was asked for as its title)."""
+    proc = w.get("process", "").lower()
+    if proc in ("cmd.exe", "conhost.exe"):
+        return True
+    return w.get("cls") == "#32770" and proc == "explorer.exe" and w.get("title", "").lower() == name.lower()
+
+
+def site_label(url: str) -> str:
+    """'https://www.youtube.com/results?x' -> 'youtube' (what the browser tab's title usually contains)."""
+    host = re.sub(r"^[a-z]+://", "", url.lower()).split("/")[0]
+    parts = [p for p in host.split(".") if p not in ("www", "m", "web", "open", "mail", "music", "studio")]
+    label = parts[0] if parts else host
+    return {"mail": "gmail", "x": "x", "chatgpt": "chatgpt"}.get(label, label)
+
+
 def register(reg: ToolRegistry) -> None:
     def launch_risk(a: dict) -> Risk:
         n = a.get("name", "").strip().strip('"')
-        # Installed apps by name ("notepad", "spotify.exe") are ordinary launches. Scripts, installers,
-        # shortcuts, macro documents and any executable given by path run arbitrary code.
+        # Installed apps by name ("notepad", "spotify.exe") and web pages are ordinary launches. Scripts,
+        # installers, shortcuts, macro documents and any executable given by path run arbitrary code.
+        if uri_scheme(n) in SAFE_URI_SCHEMES:
+            return Risk.WRITE           # a web page, a mail draft or a Settings page: nothing runs
+        if uri_scheme(n) is None and is_site_name(n):
+            return Risk.WRITE           # 'youtube.com' is opened as https://youtube.com (not as a .com program)
         bare_exe = n.lower().endswith(".exe") and "\\" not in n and "/" not in n
         if is_executable_target(n) and not bare_exe:
             return Risk.EXECUTE
@@ -161,30 +291,80 @@ def register(reg: ToolRegistry) -> None:
         if t_scheme and t_scheme not in SAFE_URI_SCHEMES:
             return ToolResult(False, f"Refused: '{name}' resolves to a '{t_scheme}:' link, which JARVIS does not open.")
         try:
+            import ctypes
+
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)   # ASFW_ANY: let the app we start come to the front
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             if target.endswith(".lnk") or ":" in target or os.path.exists(target):
                 os.startfile(target)  # noqa: S606 - resolved shortcut/known target, approved by policy
             else:
                 subprocess.Popen(["cmd", "/c", "start", "", target], shell=False, creationflags=0x08000000)
         except OSError as e:
             return ToolResult(False, f"Could not open '{name}' ({target}): {e}", recoverable=False)
-        # Verify: a new top-level window appears.
-        new = []
+        if how == "website" or uri_scheme(target) in ("http", "https"):
+            return _verify_site(ctx, name, target, before)
+        # Verify: a new top-level window of the app appears (not an error dialog or a command prompt).
+        new, failed = [], []
         for _ in range(40):
             ctx.check_stop()
             time.sleep(0.25)
-            new = [w for w in list_top_windows() if w["hwnd"] not in before]
+            fresh = [w for w in list_top_windows() if w["hwnd"] not in before]
+            failed = [w for w in fresh if launch_failed_window(w, target) or launch_failed_window(w, name)]
+            new = [w for w in fresh if w not in failed]
             if new:
+                break
+            if failed:
+                time.sleep(0.75)          # give a slow app a moment in case the prompt was only its launcher
+                fresh = [w for w in list_top_windows() if w["hwnd"] not in before]
+                new = [w for w in fresh if not (launch_failed_window(w, target) or launch_failed_window(w, name))]
                 break
         if new:
             w = new[0]
-            return ToolResult(True, f"Opened {name} via {how}: window '{w['title']}' ({w['process']})",
-                              {"window": w["title"]}, True, f"new window '{w['title']}' detected")
+            front = bring_to_front(w["hwnd"])
+            return ToolResult(True, f"Opened {name} via {how}: window '{w['title']}' ({w['process']})"
+                              + ("" if front else ". Windows kept it behind other windows; it's in the taskbar."),
+                              {"window": w["title"], "foreground": front}, True, f"new window '{w['title']}' detected")
+        for w in failed:                  # close the error dialog we caused; leave consoles alone
+            if w.get("cls") == "#32770":
+                try:
+                    win32gui.PostMessage(w["hwnd"], win32con.WM_CLOSE, 0, 0)
+                except Exception:  # noqa: BLE001
+                    pass
+        if failed:
+            return ToolResult(False, f"Windows couldn't find an app called '{name}', so nothing opened. If it's a "
+                                     "website, open its address (https://...); otherwise check the app's exact name "
+                                     "in the Start Menu.", {}, False, "launch failed", recoverable=False)
         existing = find_window(name)
         if existing:
+            front = bring_to_front(existing["hwnd"])
             return ToolResult(True, f"{name} is running: '{existing['title']}' (it may have reused an existing window)",
-                              {"window": existing["title"]}, True, "matching window found")
+                              {"window": existing["title"], "foreground": front}, True, "matching window found")
         return ToolResult(True, f"Launched {target} via {how}, but no new window appeared within 10 s.", {}, False,
                           "no window detected")
+
+    def _verify_site(ctx: ToolContext, name: str, url: str, before: set) -> ToolResult:
+        """The page opens in the default browser, often as a new tab in an existing window: wait for a browser
+        window that is new or whose title shows the site, and bring it to the front."""
+        label = site_label(url)
+        hit = None
+        for _ in range(40):
+            ctx.check_stop()
+            time.sleep(0.25)
+            wins = [w for w in list_top_windows() if w["process"].lower() in BROWSERS]
+            hit = next((w for w in wins if label in w["title"].lower()), None) or (
+                next((w for w in wins if w["hwnd"] not in before), None) if _ > 12 else None)
+            if hit:
+                break
+        if hit:
+            front = bring_to_front(hit["hwnd"])
+            return ToolResult(True, f"Opened {url} in your browser: '{hit['title']}'"
+                              + (" (in front)" if front else ". Windows kept it behind; it's in the taskbar."),
+                              {"window": hit["title"], "url": url, "foreground": front}, True,
+                              f"browser window '{hit['title']}' found")
+        return ToolResult(True, f"Asked your default browser to open {url}, but I couldn't see its window within "
+                                "10 s.", {"url": url}, False, "no browser window detected")
 
     @tool(reg, "list_windows", "List visible top-level windows (title, process).")
     def list_windows(ctx: ToolContext) -> ToolResult:

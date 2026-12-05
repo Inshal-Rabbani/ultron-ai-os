@@ -57,11 +57,17 @@ def run_gui(selftest: bool = False, page: int = 0, tray: bool = False) -> int:
     from jarvis.interface.theme import QSS
 
     app.setStyleSheet(QSS)
-    jarvis = Jarvis()
-    if selftest:
-        jarvis.settings.set("voice.clap_to_open", False, persist=False)  # no microphone during a self-test
-        jarvis.settings.set("voice.enabled", False, persist=False)
-    jarvis.start()
+    import sqlite3
+
+    try:
+        jarvis = Jarvis()
+        if selftest:
+            jarvis.settings.set("voice.clap_to_open", False, persist=False)  # no microphone during a self-test
+            jarvis.settings.set("voice.enabled", False, persist=False)
+        jarvis.start()
+    except sqlite3.DatabaseError as e:
+        _database_damaged(e)
+        return 2
     win = MainWindow(jarvis)
     if server is not None:
         def on_connection():
@@ -94,6 +100,33 @@ def run_gui(selftest: bool = False, page: int = 0, tray: bool = False) -> int:
     code = app.exec()
     jarvis.shutdown()
     return code
+
+
+def _database_damaged(err: Exception) -> None:
+    """Explain a damaged database and how to restore the newest automatic backup (the user decides)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from jarvis.core.config import DATA_DIR
+
+    backups = sorted((DATA_DIR.parent / "backups" / "db").glob("jarvis-*.db"))
+    how = (f"The newest automatic backup is:
+{backups[-1]}
+
+To restore it: make sure JARVIS isn't running, move "
+           f"jarvis.db, jarvis.db-wal and jarvis.db-shm out of
+{DATA_DIR}
+to a safe place, then copy the backup "
+           "there and rename it jarvis.db." if backups else
+           f"There's no automatic backup yet. Keep a copy of the jarvis.db files in
+{DATA_DIR}
+before changing "
+           "anything.")
+    QMessageBox.critical(None, "JARVIS can't open its database",
+                         f"JARVIS's database is damaged, so it stopped instead of risking more damage.
+
+{err}
+
+{how}")
 
 
 def run_cli() -> int:

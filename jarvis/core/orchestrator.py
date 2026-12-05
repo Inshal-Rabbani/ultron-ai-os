@@ -84,6 +84,9 @@ class Orchestrator:
                 self.reply("Emergency stop is active. Say 'resume' or press Resume to continue.")
             return None
 
+        handled = self._objective_command(text, source)
+        if handled is not False:
+            return handled
         handled = self._learning_command(text, source)
         if handled is not False:
             return handled
@@ -137,6 +140,90 @@ class Orchestrator:
             return self._run_with_failover(spec, objective, handle, history, image_png)
 
         return self.services.tasks.submit(task, runner, on_done=self._report_agent_task)
+
+    # -- objectives (V2.13) --------------------------------------------------------------------------------
+    _O_START = re.compile(r"(?:objective|goal|mission)\s*[:\-]\s*(?P<goal>.{8,2000})"
+                          r"|(?:start|run|begin|work on)\s+(?:an?\s+|the\s+|this\s+)?(?:objective|goal)\s*:?\s+"
+                          r"(?P<goal2>.{8,2000})", re.I | re.S)
+    _O_BUILD = re.compile(r"(?:please\s+)?(?:build|create|set up|setup|develop|design|automate)\s+(?:me\s+)?(?:an?\s+|the\s+|my\s+)?"
+                          r"(?P<goal>.{0,160}?\b(?:workflow|pipeline|system|automation)\b.{0,300})", re.I | re.S)
+    _O_LIST = re.compile(r"(?:list |show |my |the )*objectives?(?: status| list)?|what objectives? (?:are|is) running",
+                         re.I)
+    _O_ONE = re.compile(r"(?:show |status of )?objective\s+(?P<id>[0-9a-f]{6})(?:\s*(?:status|progress))?", re.I)
+    _O_ANSWER = re.compile(r"objective\s+(?P<id>[0-9a-f]{6})\s*[:\-,]\s*(?P<text>.{1,1500})", re.I | re.S)
+    _O_ACT = re.compile(r"(?P<verb>resume|continue|retry|cancel|stop|delete|remove)\s+(?:the\s+)?objective\s+"
+                        r"(?P<id>[0-9a-f]{6})", re.I)
+    _O_REPEAT = re.compile(r"(?:repeat|re-?run|run)\s+objective\s+(?P<id>[0-9a-f]{6})\s+every\s+"
+                           r"(?:(?P<n>\d+)\s*)?(?P<unit>minutes?|mins?|hours?|days?|day|week|weeks)", re.I)
+
+    def _objective_command(self, text: str, source: str):
+        """Objectives: start one, list, show, answer, resume, cancel, delete, repeat on a schedule. Starting and
+        controlling objectives is the user's (chat or voice) only. Returns None when handled, False otherwise."""
+        t = re.sub(r"^(?:hey\s+|ok(?:ay)?\s+)?jarvis[\s,.!:]+", "", text.strip(), flags=re.I).strip()
+        t = re.sub(r"[.!]+$", "", t)
+        m_answer, m_act, m_rep = self._O_ANSWER.fullmatch(t), self._O_ACT.fullmatch(t), self._O_REPEAT.fullmatch(t)
+        m_start = self._O_START.fullmatch(t)
+        m_build = None if (m_start or len(t) < 25) else self._O_BUILD.fullmatch(t)
+        m_list, m_one = self._O_LIST.fullmatch(t), self._O_ONE.fullmatch(t)
+        if not (m_answer or m_act or m_rep or m_start or m_build or m_list or m_one):
+            return False
+        from jarvis.objectives import model as M
+        from jarvis.objectives.engine import get_objectives
+
+        eng = get_objectives(self.services)
+        if (m_answer or m_act or m_rep or m_start or m_build) and source not in ("chat", "voice"):
+            self.services.audit.record(source, "objective.command", t[:80], "write", "refused", {"why": "user only"})
+            self.reply("Only you can start or control an objective.", "objectives")
+            return None
+        try:
+            if m_list:
+                self.reply(eng.list_text(10), "objectives")
+            elif m_one:
+                obj = eng.get(m_one.group("id"))
+                self.reply(eng.text(obj) if obj else f"There's no objective {m_one.group('id')}.", "objectives")
+            elif m_answer and not m_act:
+                obj = eng.resume(m_answer.group("id"), m_answer.group("text"))
+                self.reply(f"Thanks. Objective {obj['id']} continues with your answer.", "objectives")
+            elif m_act:
+                verb, oid = m_act.group("verb").lower(), m_act.group("id")
+                if verb in ("cancel", "stop"):
+                    ok = eng.cancel(oid)
+                    self.reply(f"Cancelling objective {oid}; finished steps are kept, and you can resume it."
+                               if ok else f"Objective {oid} has already finished.", "objectives")
+                elif verb in ("delete", "remove"):
+                    eng.delete(oid)
+                    self.reply(f"Deleted objective {oid} (files it made stay in the workspace).", "objectives")
+                else:
+                    obj = eng.resume(oid)
+                    self.reply(f"Objective {oid} {'is queued' if obj['status'] == M.QUEUED else 'resumed'}; "
+                               "steps that already passed are kept.", "objectives")
+            elif m_rep:
+                oid = m_rep.group("id")
+                if not eng.get(oid):
+                    self.reply(f"There's no objective {oid}.", "objectives")
+                    return None
+                n = int(m_rep.group("n") or 1)
+                unit = m_rep.group("unit").lower()
+                sec = n * (60 if unit.startswith("min") else 3600 if unit.startswith("hour") else
+                           604800 if unit.startswith("week") else 86400)
+                if sec < 3600:
+                    self.reply("Objectives can repeat at most once an hour.", "objectives")
+                    return None
+                sid = self.services.scheduler.every(sec, "objective_repeat", {"id": oid})
+                self.services.audit.record("user", "objective.schedule", oid, detail=f"every {sec} s ({sid})")
+                self.reply(f"Objective {oid} will run again every {n} {unit} as a new objective (schedule {sid}; "
+                           "say 'list schedules' or 'cancel schedule <id>' to change it).", "objectives")
+            else:
+                goal = ((m_start.group("goal") or m_start.group("goal2")) if m_start else t).strip()
+                obj = eng.start(goal, "user")
+                running = [o for o in eng.list(20) if o["status"] == M.RUNNING and o["id"] != obj["id"]]
+                self.reply(f"Objective {obj['id']} {'queued behind ' + running[0]['id'] if obj['status'] == M.QUEUED and running else 'started'}: "
+                           f"{goal[:160]}\nI'll write a brief with acceptance criteria, plan the steps, run them with "
+                           "the specialist agents, check each one against its tool output and report back. Follow it "
+                           f"on the Objectives page, or say 'objective {obj['id']}'.", "objectives")
+        except ValueError as e:
+            self.reply(str(e), "objectives")
+        return None
 
     # -- learning commands ------------------------------------------------------
     def _learning_command(self, text: str, source: str):

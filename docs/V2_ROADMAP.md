@@ -54,6 +54,7 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | **done** (`proactive/`: `insights.py`, `detectors.py`, `engine.py`, `briefing.py`, `tools.py`; Insights page) |
 | V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | **done** (`core/overview.py`, `interface/command_page.py`; Command center is the start page) |
 | V2.12 | Credentials in Windows Credential Manager, `.env` migration; multi-provider hub (Anthropic, Gemini, OpenAI, Groq, Ollama, Tavily, ElevenLabs) with fallback, connection tests, usage and limits | 10 | **done** (`security/credentials.py`, `integrations/providers.py`, `integrations/llm/*`, Providers page) |
+| V2.13 | Autonomous execution (spec module 4): objectives with phases, criteria, questions, parallel checked steps, repair, review and report; database checks and backups; honest, approval-free opening of apps and websites with typo and Hinglish understanding | 11 | **done** (`objectives/*`, Objectives page, `memory/dbsafety.py`, `computer/windows.py`) |
 
 ## 3. Mastery stages (V2.1)
 
@@ -490,3 +491,38 @@ free, keyless defaults.
 tests; a Gemini session called a tool, received the result and answered from it; JSON mode returned valid JSON;
 research search ran through Tavily (1 credit). Gemini Pro models are rate-limited to zero on the free tier, so the
 default is `gemini-3.5-flash`. OpenAI, Groq and Anthropic have no keys and show "no key"; nothing was bought.
+
+## 15. How V2.13 works (objectives, opening things, database safety)
+
+* **Objectives** (`objectives/model.py`, `objectives/engine.py`): an objective is a goal with a status (queued,
+  running, waiting, paused, completed, partial, failed, cancelled), a phase and its items, stored as JSON in the
+  `objectives` table. The engine runs one objective at a time in the task engine:
+  * *understand*: the model writes a brief, success criteria and at most a few questions. Questions put the
+    objective in *waiting* until the user answers ("objective <id>: …" or the Answer button).
+  * *research*: a research-agent task gathers what the plan needs.
+  * *plan*: up to `max_items` steps, each with an agent, instructions, tools, dependencies and a check. Unknown
+    agents and tools are dropped, cycles and unknown dependencies are removed, and steps whose tools the policy
+    would ask about are marked. A plan that can't be parsed becomes a single step.
+  * *build*: ready steps run in parallel (`parallel`, default 2) as child tasks through the normal orchestrator
+    failover. A step whose task failed is failed without asking a reviewer. Otherwise a reviewer judges the check
+    from the evidence (tool steps and outputs). Failed steps are repaired with the diagnosis up to `max_repairs`;
+    dependents of a failed step are skipped. Steps have a timeout.
+  * *review*: every criterion must be supported by the evidence. Completed only if every step passed and every
+    criterion is met; otherwise partial or failed.
+  * *present*: `REPORT.md` in the workspace; the final task step is ok only for a completed objective.
+* A restart pauses running objectives; resume keeps passed steps. Cancel and the emergency stop stop child tasks.
+  "repeat objective <id> every N hours" schedules a fresh copy (at least hourly).
+* **Opening things** (`computer/windows.py`, `core/commands.py`): names go through a spoken-typo map, exact
+  matches over websites, aliases and the Start Menu, then a close-match search (cutoff 0.8). Websites open in the
+  default browser and are verified by a browser window with the site in its title. Launch failures (command prompt,
+  "can't find" dialog) are reported as failures. Commands understand misspelled verbs, Hinglish and YouTube/Google
+  searches. Whisper gets a vocabulary prompt with the common app and site names.
+* **False claims** (`agents/base.py`): a reply that claims an action when the user asked for one and no tool ran
+  gets one correction turn; if it still claims it, a correction note is appended.
+* **Database safety** (`memory/dbsafety.py`): `PRAGMA quick_check` at start-up (a damaged database stops start-up
+  with restore instructions); daily `backup` job (SQLite backup API, verified, rotated, refuses damaged sources).
+
+**Why database safety was added (2026-12-06):** the database failed to open once ("malformed") at a tray start. The
+main file was intact and the write-ahead journal was damaged. Everything was backed up, the damaged journal moved
+aside, the integrity check passed and JARVIS started normally. The cause wasn't found, so start-up checks and
+daily backups now guard against it.

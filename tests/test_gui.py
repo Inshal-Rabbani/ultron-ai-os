@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 16 == len(win.nav_buttons)
+    assert win.stack.count() == 17 == len(win.nav_buttons)
     assert win.stack.currentWidget() is win.command_page       # V2.11: the command center is the landing page
     for i in range(win.stack.count()):
         win._nav(i)

@@ -61,6 +61,15 @@ Operating rules:
   unless the user explicitly asked, and even then the security system will ask the user to approve.
 - Finish with a brief report: what was done, what was verified, and anything left to do.
 - Be concise; replies may be spoken aloud, so avoid long tables unless asked.
+- The user's English and typing aren't perfect and voice transcripts contain mistakes (some Hinglish too:
+  "kholo" = open, "chalao" = start/play). Work out what they most likely mean ("chat gbt" = ChatGPT, "you tube" =
+  YouTube, "opne notpad" = open Notepad) and do it; ask only if two very different meanings are equally likely.
+  Never correct or comment on their spelling.
+- To open a website or web app (YouTube, ChatGPT, Gmail...) in the user's own browser, call open_application with
+  its https:// address; for a YouTube or Google search use https://www.youtube.com/results?search_query=... or
+  https://www.google.com/search?q=... . Use the browser_* tools only to read or operate inside a page.
+- Earlier messages in the conversation can be wrong about what happened. If the user asks again for something,
+  do it again with your tools instead of saying it is already done.
 """
 
 
@@ -216,6 +225,27 @@ _MORE_WORK = re.compile(r"\b(?:I'?ll|I will|I am going to|I'?m going to|let me|l
                         r"|backtest|evaluate|search|research|open|read|get)\b", re.I)
 
 
+_CLAIM = re.compile(
+    r"\b(?:I'?ve|I have|I)\s+(?:already\s+|just\s+|now\s+|successfully\s+)?(?:opened|launched|started|closed|played|"
+    r"created|saved|sent|clicked|typed|searched|set|turned|brought|pulled up|navigated)\b"
+    r"|\b(?:opening|launching|starting|playing|bringing up|pulling up)\b[^.?!]{0,60}\b(?:now|for you|sir|right away)\b"
+    r"|\b(?:it|that|youtube|chatgpt|the \w+|\w+)(?:'s| is| has been) (?:now )?(?:open|opened|launched|ready|running|playing)\b",
+    re.I)
+_ACTION_REQUEST = re.compile(
+    r"^\W*(?:(?:hey|ok|okay)\s+)?(?:jarvis\W+)?(?:please\s+|can you\s+|could you\s+)?(?:just\s+)?(?:open|opne|opn|oepn|"
+    r"launch|start|play|close|search|go to|show|bring up|pull up|create|make|send|set|turn|click|type|run|kholo)\b"
+    r"|\b(?:kholo|khol do|chalao|chala do|open karo)\b", re.I)
+NO_ACTION_NUDGE = ("You haven't used any tool in this task, so nothing has actually happened on the computer yet, "
+                   "whatever earlier messages say. The user asked for an action: do it now with your tools (for a "
+                   "website, open_application with its https:// address). If you can't, say so plainly.")
+NO_ACTION_NOTE = "\n\n(Correction: nothing was actually done for this request; no action was taken.)"
+
+
+def claims_unperformed_action(objective: str, text: str | None, used_tools: bool) -> bool:
+    """The user asked for an action, no tool ran, and the reply says it was done: a false claim."""
+    return bool(not used_tools and text and _ACTION_REQUEST.search(objective or "") and _CLAIM.search(text))
+
+
 def announces_more_work(text: str | None) -> bool:
     """True when a reply ends by promising a further step (and isn't a question for the user)."""
     tail = (text or "").strip()[-300:].replace("’", "'")
@@ -252,8 +282,18 @@ def run_agent(services: "Services", spec: AgentSpec, objective: str, handle: "Ta
             handle.set_plan(plan)
     final_text = result.text
     nudges = 0
+    claim_nudged = False
     for _ in range(max_iter):
         handle.check()
+        if (not result.tool_calls and depth == 0 and not claim_nudged
+                and claims_unperformed_action(objective, result.text, bool(handle.task.steps))):
+            # the model says it did something it never did (often because history says so): make it act
+            claim_nudged = True
+            services.activity(spec.name, "recover", "claimed an action without using a tool; asked to act",
+                              handle.task.id)
+            result = _call_llm(lambda: session.send(NO_ACTION_NUDGE), handle, services, spec.name)
+            final_text = result.text or final_text
+            continue
         if not result.tool_calls and nudges < 2 and announces_more_work(result.text):
             # small local models often describe the next step and stop; ask once or twice for the step itself
             nudges += 1
@@ -303,4 +343,6 @@ def run_agent(services: "Services", spec: AgentSpec, objective: str, handle: "Ta
         final_text = result.text or final_text
     if result.tool_calls:
         final_text = (final_text or "") + "\n\n(Stopped before finishing: step limit reached.)"
+    if depth == 0 and claims_unperformed_action(objective, final_text, bool(handle.task.steps)):
+        final_text = (final_text or "") + NO_ACTION_NOTE
     return final_text.strip() or "Done."

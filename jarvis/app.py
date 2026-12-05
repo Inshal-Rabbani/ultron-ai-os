@@ -55,6 +55,9 @@ def build_tools(settings: Settings) -> ToolRegistry:
     from jarvis.integrations import providers as provider_tools
 
     provider_tools.register(reg)
+    from jarvis.objectives import tools as objective_tools
+
+    objective_tools.register(reg)
     try:                                  # the trading lab is a separate module: its failure must not stop JARVIS
         from jarvis.trading import tools as trading_tools
 
@@ -118,6 +121,9 @@ class Jarvis:
         self.services.extras["monitor"] = self.services.monitor
         self.orchestrator = Orchestrator(self.services)
         self.services.extras["orchestrator"] = self.orchestrator
+        from jarvis.objectives.engine import get_objectives
+
+        get_objectives(self.services)        # V2.13: objectives that were running when JARVIS closed are paused
         from jarvis.learning.engine import LearningEngine
 
         self.services.extras["learning_engine"] = LearningEngine(self.services)
@@ -185,7 +191,61 @@ class Jarvis:
 
         sched.register_action("trading_tick", trading_tick)
 
+        def objective_repeat(payload: dict) -> None:   # the user scheduled this objective to run again
+            from jarvis.objectives.engine import get_objectives
+
+            try:
+                get_objectives(self.services).repeat(payload.get("id", ""))
+            except Exception:  # noqa: BLE001
+                log.exception("scheduled objective failed to start")
+
+        sched.register_action("objective_repeat", objective_repeat)
+
+        def db_backup(payload: dict) -> None:
+            self.backup_database()
+
+        sched.register_action("db_backup", db_backup)
+
+    def check_database(self) -> str:
+        """Stop with a clear error if the database is damaged, instead of failing somewhere later."""
+        import sqlite3
+
+        from jarvis.memory import dbsafety
+
+        state = dbsafety.quick_check(self.store)
+        if state != "ok":
+            log.error("database check failed: %s", state)
+            raise sqlite3.DatabaseError(f"database check failed: {state}")
+        return state
+
+    def backup_database(self) -> str | None:
+        from jarvis.memory import dbsafety
+
+        try:
+            path = dbsafety.backup(self.store, keep=int(self.settings.get("backup.keep", 7)))
+        except Exception as e:  # noqa: BLE001
+            log.error("database backup failed: %s", e)
+            self.bus.publish(events.MONITOR_ALERT, level="warning", source="backup",
+                             text=f"Database backup failed: {e}")
+            return None
+        return str(path) if path else None
+
+    def _schedule_db_backup(self) -> None:
+        """A consistent backup every day (and now, if the newest one is over a day old)."""
+        import threading
+        import time
+
+        from jarvis.memory import dbsafety
+
+        sched = self.services.scheduler
+        if not [r for r in sched.list() if r["action"] == "db_backup"]:
+            sched.every(24 * 3600, "db_backup", {})
+        last = dbsafety.latest_backup(self.store)
+        if self.store.path != ":memory:" and (last is None or time.time() - last.stat().st_mtime > 24 * 3600):
+            threading.Thread(target=self.backup_database, name="db-backup", daemon=True).start()
+
     def start(self) -> None:
+        self.check_database()
         self.audit.record("system", "startup")
         self.services.scheduler.start()
         self.services.monitor.start()
@@ -202,6 +262,8 @@ class Jarvis:
         self._schedule_self_check()
         self._schedule_business_check()
         self._schedule_trading_tick()
+        if self.settings.get("backup.enabled", True):
+            self._schedule_db_backup()
         self.schedule_proactive_scan()
         self._first_proactive_scan()
 

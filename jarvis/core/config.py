@@ -98,7 +98,11 @@ DEFAULTS: dict[str, Any] = {
     # Optional prices for cost estimates: {"gemini/gemini-3.5-flash": [usd_per_1M_input, usd_per_1M_output],
     # "tavily": [usd_per_credit]}. Without a price the cost stays "not tracked"; nothing is guessed.
     "usage": {"prices": {}},
-    "search": {"engine": "auto"},      # auto (Tavily if its key is set and it's enabled, else DuckDuckGo) | tavily | duckduckgo
+    "search": {"engine": "auto"},
+    # V2.13 objectives: one runs at a time; its independent steps run in parallel. Each failed step is diagnosed and
+    # re-run up to max_repairs times; a step running longer than item_timeout_min is stopped.
+    "objectives": {"parallel": 2, "max_items": 8, "max_repairs": 2, "item_timeout_min": 30, "ask_questions": True},
+    "backup": {"enabled": True, "keep": 7},   # daily consistent copies of jarvis.db in backups/db      # auto (Tavily if its key is set and it's enabled, else DuckDuckGo) | tavily | duckduckgo
     "voice": {
         "enabled": True,              # speech in and out
         "always_listen": True,        # wake word on from the start: say "Jarvis" and talk, no button

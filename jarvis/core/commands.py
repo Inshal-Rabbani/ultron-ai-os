@@ -64,11 +64,63 @@ def _cancel(orch, m):
     return CommandResult(f"Cancelling {n} running task(s)." if n else "Nothing is running.")
 
 
-@command(r"(open|launch|start|run) (the )?(?P<app>[\w .+\-]{2,40}?)( app| application)?")
+_YT = r"(?:youtube|you tube|youtub|utube|yutube|yt)"
+_PLEASE = r"(?:\s+(?:please|plz|pls|now|for me|jarvis|na|yaar))*"
+
+
+def _search_task(site: str, q: str) -> CommandResult:
+    from urllib.parse import quote_plus
+
+    q = q.strip().strip("\"'")
+    url = (f"https://www.youtube.com/results?search_query={quote_plus(q)}" if site == "youtube"
+           else f"https://www.google.com/search?q={quote_plus(q)}")
+    return _tool_task(f"{'YouTube' if site == 'youtube' else 'Google'} search: {q}", "open_application", {"name": url})
+
+
+@command(r"(?:(?:open|opne|opn|go to|goto|launch)\s+)?" + _YT + r"\s+(?:and\s+)?(?:search|serch|seach|look up|find|play)"
+         r"(?:\s+for)?\s+(?P<q>.{2,150}?)" + _PLEASE)
+def _yt_search(orch, m):
+    return _search_task("youtube", m.group("q"))
+
+
+@command(r"(?:search|serch|seach|look up|find|play)\s+(?:for\s+)?(?P<q>.{2,150}?)\s+(?:on|in)\s+" + _YT + _PLEASE
+         + r"|search\s+" + _YT + r"\s+for\s+(?P<q2>.{2,150}?)" + _PLEASE)
+def _yt_search2(orch, m):
+    return _search_task("youtube", m.group("q") or m.group("q2"))
+
+
+@command(r"(?:search|serch|seach|look up)\s+(?:for\s+)?(?P<q>.{2,150}?)\s+(?:on|in)\s+(?:google|gogle)" + _PLEASE
+         + r"|(?:search\s+)?(?:google|gogle)\s+(?:search\s+)?(?:for\s+)?(?P<q2>.{2,150}?)" + _PLEASE)
+def _google_search(orch, m):
+    q = m.group("q") or m.group("q2")
+    if re.fullmatch(r"(?:chrome|drive|docs|sheets|maps|calendar|gemini|meet|photos)", q.strip(), re.I):
+        raise _NoMatch                     # "google chrome", "google drive": an app or site, not a search
+    return _search_task("google", q)
+
+
+# Opening apps and websites. Typed and spoken mistakes are expected: misspelled verbs ("opne", "oepn", "lunch"),
+# Hinglish ("youtube kholo", "chrome chalao"); names are corrected by the launcher ("chat gbt" -> ChatGPT).
+_OPEN_VERB = (r"(?:open|opne|opn|oepn|oen|ope|oprn|opem|oppen|oopen|launch|lauch|lunch|start|strat|run|go to|goto|"
+              r"show me|bring up|pull up|kholo|khol do)")
+
+
+@command(_OPEN_VERB + r"\s+(?:the\s+|my\s+|up\s+)?(?P<app>[\w .+\-/:]{2,60}?)"
+         r"(?:\s+(?:app|application|website|site|web ?site|in (?:the |my )?browser))?" + _PLEASE)
 def _open(orch, m):
-    app = m.group("app").strip()
-    if re.search(r"\b(and|then|to|with|website|page|file)\b", app, re.I):
-        raise _NoMatch
+    return _open_app(m.group("app"))
+
+
+@command(r"(?P<app>[\w .+\-]{2,40}?)\s+(?:kholo|khol do|khol|open karo|open kar do|open kr do|chalao|chala do|"
+         r"start karo|start kar do)" + _PLEASE)
+def _open_hinglish(orch, m):
+    return _open_app(m.group("app"))
+
+
+def _open_app(app: str) -> CommandResult:
+    app = app.strip().strip("\"'")
+    if (re.search(r"\b(and|then|to|with|page|file|folder)\b", app, re.I) or not re.search(r"[a-z]", app, re.I)
+            or re.fullmatch(r"(?:it|this|that|them|these|those|one|something|anything)", app, re.I)):
+        raise _NoMatch                     # multi-part or vague requests go to the AI, which has the context
     return _tool_task(f"Open {app}", "open_application", {"name": app})
 
 
@@ -214,7 +266,7 @@ def _help(orch, m):
         "insight <id>', 'quiet hours 23:00 to 06:30', 'turn off notifications'), the "
         "trading lab, which is simulation only ('analyse BTCUSDT', 'backtest sma cross on BTCUSDT', 'compare "
         "strategies on ETHUSDT', 'paper buy $500 of BTCUSDT', 'paper status', 'halt trading'; no real orders), and "
-        "'emergency stop'. With an AI provider connected (Claude API key or a local Ollama model) I can also "
+        "'emergency stop'. Larger goals become objectives ('objective: build a script that sorts my Downloads, with tests', 'objectives', 'objective <id>', 'resume/cancel objective <id>'): I plan the steps, run them with the specialist agents in parallel where possible, check each against its tool output, repair failures and report what is and isn't done. With an AI provider connected (Claude API key or a local Ollama model) I can also "
         "write cited research reports ('research …', 'compare A vs B', with optional links or files), learn skills "
         "('learn … from <link>'), check and improve my own code ('self check', 'propose a fix for issue <id>'; "
         "you approve every deployment), write and test code, operate apps and the browser, research markets and "
