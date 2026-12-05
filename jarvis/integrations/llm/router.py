@@ -1,4 +1,11 @@
-"""Chooses a provider/model per request based on configuration, availability and complexity."""
+"""Chooses the AI provider: the user's order, only enabled providers with a key, never a paid one by surprise.
+
+* The *preferred* provider is the first one in `llm.order` (or `llm.provider` if set) that is enabled and has its
+  key, whatever its billing: putting it first is the user's choice.
+* If it can't be used right now (cooling down after failures, over a limit, offline), the next usable provider in
+  the order is used, but a provider billed as "paid" only when `llm.allow_paid_fallback` is on.
+* fallbacks() gives the same list for the orchestrator's mid-task failover, which announces every switch.
+"""
 from __future__ import annotations
 
 import logging
@@ -11,13 +18,18 @@ from jarvis.core.config import Settings
 from jarvis.core.events import EventBus
 from jarvis.integrations.llm.anthropic_provider import AnthropicProvider
 from jarvis.integrations.llm.base import LLMProvider
+from jarvis.integrations.llm.gemini_provider import GeminiProvider
 from jarvis.integrations.llm.ollama_provider import OllamaProvider
+from jarvis.integrations.llm.openai_compat import GroqProvider, OpenAICompatProvider
 
 log = logging.getLogger(__name__)
 
 _COMPLEX = re.compile(
     r"\b(write|build|create|code|debug|fix|research|compare|analy[sz]e|plan|report|script|campaign|"
     r"strategy|refactor|explain why|step by step|organi[sz]e|automate|summari[sz]e)\b", re.I)
+
+PAID = {"anthropic", "openai"}       # fallback for hubs that don't know (tests); the registry is authoritative
+DEFAULT_ORDER = ["anthropic", "gemini", "openai", "groq", "ollama"]
 
 
 def estimate_complexity(text: str) -> str:
@@ -27,18 +39,29 @@ def estimate_complexity(text: str) -> str:
 
 
 class ModelRouter:
-    def __init__(self, settings: Settings, bus: EventBus):
-        self.settings, self.bus = settings, bus
+    def __init__(self, settings: Settings, bus: EventBus, hub=None):
+        self.settings, self.bus, self.hub = settings, bus, hub
         self.providers: dict[str, LLMProvider] = {
             "anthropic": AnthropicProvider(settings),
+            "gemini": GeminiProvider(settings),
+            "openai": OpenAICompatProvider(settings),
+            "groq": GroqProvider(settings),
             "ollama": OllamaProvider(settings),
         }
+        for p in self.providers.values():
+            p.hub = hub
         self._status: dict[str, tuple[bool, str]] = {}
         self._lock = threading.Lock()
         self._last = 0.0
 
+    # -- status ------------------------------------------------------------------------------------
     def refresh(self) -> dict[str, tuple[bool, str]]:
-        status = {name: p.available() for name, p in self.providers.items()}
+        status = {}
+        for name, p in self.providers.items():
+            try:
+                status[name] = p.available()
+            except Exception as e:  # noqa: BLE001
+                status[name] = (False, f"check failed: {type(e).__name__}")
         with self._lock:
             self._status, self._last = status, time.time()
         active = self.active_provider()
@@ -51,19 +74,68 @@ class ModelRouter:
             self.refresh()
         return dict(self._status)
 
-    def active_provider(self) -> LLMProvider | None:
+    # -- selection ---------------------------------------------------------------------------------
+    def order(self) -> list[str]:
+        order = self.hub.llm_order() if self.hub is not None else \
+            [n for n in (self.settings.get("llm.order") or DEFAULT_ORDER) if n in self.providers]
+        order += [n for n in self.providers if n not in order]
         pref = self.settings.get("llm.provider", "auto")
+        if pref in self.providers:
+            order = [pref] + [n for n in order if n != pref]
+        return order
+
+    def _paid(self, name: str) -> bool:
+        return self.hub.is_paid(name) if self.hub is not None else name in PAID
+
+    def _configured(self, name: str) -> bool:
+        """Enabled and has its key (ignoring temporary trouble): the user meant it to be used."""
+        if self.hub is None:
+            return True
+        from jarvis.integrations.providers import PROVIDERS
+
+        return self.hub.enabled(name) and (name not in PROVIDERS or self.hub.key_set(name))
+
+    def _usable(self, name: str, st: dict[str, tuple[bool, str]]) -> bool:
+        if not st.get(name, (False,))[0]:
+            return False
+        if self.hub is not None and not self.hub.gate(name)[0]:   # live: cool-downs and limits change quickly
+            return False
+        return True
+
+    def preferred(self) -> str | None:
+        return next((n for n in self.order() if self._configured(n)), None)
+
+    def candidates(self) -> list[str]:
+        """Usable providers in order: the preferred one (paid or not), then non-paid ones, plus paid ones only if
+        the user allowed paid fallback."""
         st = self._status or {n: p.available() for n, p in self.providers.items()}
-        order = ["anthropic", "ollama"] if pref in ("auto", "anthropic") else ["ollama", "anthropic"]
-        if pref in self.providers and st.get(pref, (False,))[0]:
-            return self.providers[pref]
-        if pref not in ("auto",) and pref in self.providers:
-            # Preferred provider unavailable: fall back to the other one if it works.
-            order = [pref] + [o for o in order if o != pref]
-        for name in order:
-            if st.get(name, (False,))[0]:
-                return self.providers[name]
-        return None
+        pref = self.preferred()
+        allow_paid = bool(self.settings.get("llm.allow_paid_fallback", False))
+        out = []
+        for name in self.order():
+            if not self._usable(name, st):
+                continue
+            if name != pref and self._paid(name) and not allow_paid:
+                continue
+            out.append(name)
+        return out
+
+    def active_provider(self) -> LLMProvider | None:
+        c = self.candidates()
+        return self.providers[c[0]] if c else None
+
+    def fallbacks(self, current: LLMProvider | None) -> list[LLMProvider]:
+        """Where a failed request may continue (same rules; never the provider that just failed)."""
+        self.refresh()
+        return [self.providers[n] for n in self.candidates() if self.providers[n] is not current]
+
+    def skipped_paid(self) -> list[str]:
+        """Paid providers that are usable but held back because paid fallback is off (for the UI's explanation)."""
+        st = self._status or {}
+        pref = self.preferred()
+        if self.settings.get("llm.allow_paid_fallback", False):
+            return []
+        return [n for n in self.order() if n != pref and self._paid(n) and self._usable(n, st)]
 
     def describe(self) -> str:
         p = self.active_provider()
@@ -71,6 +143,10 @@ class ModelRouter:
             return "offline (no AI provider)"
         if isinstance(p, AnthropicProvider):
             return f"Claude ({p.model_for('complex')[0]} / {p.model_for('simple')[0]})"
+        if isinstance(p, GeminiProvider):
+            return f"Gemini ({p.model_for('complex')[0]})"
+        if isinstance(p, OpenAICompatProvider):     # OpenAI and Groq
+            return f"{p.label} ({p.model_for('complex')})"
         if isinstance(p, OllamaProvider):
             return f"Ollama ({p.pick_model()})"
         return p.name

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLay
 
 from jarvis.agents.registry import AGENTS
 from jarvis.core import events
-from jarvis.core.config import ENV_FILE, SETTINGS_FILE
+from jarvis.core.config import SETTINGS_FILE
 from jarvis.interface import theme
 from jarvis.memory.domains import DOMAINS
 from jarvis.security.permissions import POLICY_FLOOR, Policy, Risk
@@ -630,7 +630,8 @@ class SettingsPage(QWidget):
         form.addRow("Your name", self.user)
 
         self.provider = QComboBox()
-        self.provider.addItems(["auto", "anthropic", "ollama"])
+        self.provider.addItems(["auto", "anthropic", "gemini", "openai", "groq", "ollama"])
+        self.provider.setToolTip("auto: the first enabled provider with a key, in the order set on the Providers page")
         self.provider.setCurrentText(st.get("llm.provider", "auto"))
         self.provider.currentTextChanged.connect(lambda v: (st.set("llm.provider", v), self._refresh_status()))
         form.addRow("AI provider", self.provider)
@@ -682,7 +683,9 @@ class SettingsPage(QWidget):
         self.thresh.valueChanged.connect(lambda v: st.set("voice.wake_threshold", round(v, 2)))
         form.addRow("Wake-word sensitivity threshold", self.thresh)
         self.tts = QComboBox()
-        self.tts.addItems(["auto", "piper", "sapi"])
+        self.tts.addItems(["auto", "piper", "sapi", "elevenlabs"])
+        self.tts.setToolTip("elevenlabs: natural cloud voice (uses your ElevenLabs character allowance); "
+                            "falls back to the local voice on any failure")
         self.tts.setCurrentText(st.get("voice.tts_engine", "auto"))
         self.tts.currentTextChanged.connect(lambda v: st.set("voice.tts_engine", v))
         form.addRow("Speech engine", self.tts)
@@ -745,7 +748,8 @@ class SettingsPage(QWidget):
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setWidget(holder)
         lay.addWidget(scroll, 1)
-        note = QLabel("Secrets live only in .env (never in settings.json). Settings file: " + str(SETTINGS_FILE))
+        note = QLabel("API keys are kept in Windows Credential Manager (or .env for development), never in "
+                      "settings.json. Manage all providers on the Providers page. Settings file: " + str(SETTINGS_FILE))
         note.setObjectName("muted")
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -763,19 +767,20 @@ class SettingsPage(QWidget):
             self.voice_status.setText(self._voice_status_fn())
 
     def _set_key(self):
-        key, ok = QInputDialog.getText(self, "Anthropic API key", "Paste your API key (stored only in .env):", QLineEdit.Password)
+        key, ok = QInputDialog.getText(self, "Anthropic API key", "Paste your API key (stored in Windows Credential "
+                                       "Manager). API credits are bought separately; Claude Pro doesn't include them.",
+                                       QLineEdit.Password)
         if not ok or not key.strip():
             return
-        import os
+        from jarvis.security import credentials
 
-        env = ENV_FILE
-        lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
-        lines = [line for line in lines if not line.startswith("ANTHROPIC_API_KEY=")]
-        lines.append(f"ANTHROPIC_API_KEY={key.strip()}")
-        env.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.environ["ANTHROPIC_API_KEY"] = key.strip()
+        try:
+            credentials.set("ANTHROPIC_API_KEY", key.strip())
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "API key", f"Could not store the key: {type(e).__name__}")
+            return
         self.s.router.providers["anthropic"]._client = None
-        self.s.audit.record("user", "credential.set", "ANTHROPIC_API_KEY", decision="stored in .env")
+        self.s.audit.record("user", "credential.set", "ANTHROPIC_API_KEY", decision="stored in Credential Manager")
         self._refresh_status()
 
 

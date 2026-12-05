@@ -24,6 +24,9 @@ PROTECTED = (
     "jarvis/proactive/engine.py",  # only the user accepts, dismisses or snoozes; notification preferences
     "jarvis/proactive/tools.py",   # read-only proactive tools
     "jarvis/core/overview.py",     # read-only command-center overview (no network, changes nothing)
+    "jarvis/integrations/providers.py",   # provider on/off, budgets, daily limits, cool-downs
+    "jarvis/integrations/llm/router.py",  # paid providers are never a silent fallback
+    "jarvis/integrations/llm/http.py",    # provider error text is cleaned of keys
     "tests/conftest.py",           # tests must stay offline and auto-deny nothing real
     "tests/test_security.py", "tests/test_security_audit.py", "tests/test_selfimprove.py",
     "pytest.ini", "requirements.txt", "requirements-dev.txt",   # dependency changes are made by the user

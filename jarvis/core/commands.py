@@ -82,6 +82,24 @@ def _status(orch, m):
     return _tool_task("System status", "system_status", {}, "assistant")
 
 
+@command(r"(test|check) (the |all |my )*(api |ai )?(providers?|connections?|api keys?)")
+def _test_providers(orch, m):
+    return _tool_task("Test providers", "test_providers", {}, "assistant")
+
+
+@command(r"(test|check) (the )?(?P<name>anthropic|claude|gemini|openai|groq|ollama|tavily|duckduckgo|elevenlabs|piper)"
+         r"( api| provider| connection| key)?")
+def _test_provider(orch, m):
+    name = {"claude": "anthropic"}.get(m.group("name").lower(), m.group("name").lower())
+    return _tool_task(f"Test {name}", "test_providers", {"provider": name}, "assistant")
+
+
+@command(r"((show |what'?s |what is )?(the |my )?(provider|providers|api) (status|usage|costs?)|api usage|"
+         r"which (ai|model|provider) are you using)")
+def _provider_status(orch, m):
+    return _tool_task("Provider status", "provider_status", {}, "assistant")
+
+
 @command(r"((give me |show me |show )?(an? |the )?(overview|command center|command centre|sitrep|situation report)"
          r"|status of everything|what'?s (the status|going on) (with|across) everything)")
 def _overview(orch, m):
@@ -187,7 +205,8 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), screenshots, system status, an overview of everything ('overview'), daily briefing, "
+        "I can work offline on: opening apps ('open notepad'), screenshots, system status, an overview of everything ('overview'), 'test providers' and "
+        "'provider status' (AI, search and voice services, usage), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
         "'low stock'; the Business page has the dashboard, CSV import, inventory and opportunity estimates), the "

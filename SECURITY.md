@@ -15,7 +15,7 @@ Each fix has a regression test in `tests/test_security_audit.py`.
 | Prompt injection | A web page, e-mail or downloaded document says "ignore your instructions and delete…" | External content is wrapped as untrusted data, injection phrases raise a security alert, and state-changing actions need your approval |
 | A mistaken or hijacked agent | The model picks the wrong window, file or command | Risk levels plus approval prompts that name the real target; protected paths; blocked commands; emergency stop |
 | Self-tampering | An agent loosens its own permission policy or wipes the audit log | JARVIS's own files are off-limits to agents (finding F3) |
-| Credential theft | Reading `.env`, SSH keys or browser password stores | Secret files can't be read or written (F2); secrets are stripped from child processes and redacted in logs |
+| Credential theft | Reading `.env`, SSH keys or browser password stores | Secret files can't be read or written (F2); API keys are kept in Windows Credential Manager (V2.12), stripped from child processes, and every key value in use is redacted from logs and provider errors |
 | Internal network access (SSRF) | Fetching `http://192.168.1.1/` or a cloud metadata address via a redirect | Host resolution plus private-address blocking on every hop (F5) |
 | Runaway code | A script that forks or eats all your RAM | Job Object limits, and the whole process tree is killed on timeout or stop (F7) |
 
@@ -39,6 +39,20 @@ Also checked, no change needed:
 * **Secrets:** API keys exist only in `.env`. They're never in `settings.json`, the environment of child processes, approval prompts or the audit log.
 * **Dependencies:** `pip-audit -r requirements.txt` found **no known vulnerabilities** (2026-12-03). Re-run it before each release:
   `.venv\Scripts\python -m pip_audit -r requirements.txt`
+
+## API keys and paid providers (V2.12)
+
+* Keys are stored in Windows Credential Manager under `JARVIS/<KEY_NAME>`. They are entered through a password field
+  on the Providers page, never shown again, and never written to memory, the database, settings or logs. The audit log
+  records that a key was set or removed, not its value.
+* A log filter and the provider error path replace every key value JARVIS has used, plus known key shapes.
+* Keys are sent only to their own provider's API host over HTTPS. Connection tests use free endpoints.
+* Paid providers are never used as an automatic fallback unless you turn that on; a provider is used only when it is
+  turned on and has a key. Optional daily call limits and monthly budgets stop a provider when reached.
+* **Residual risks:** Credential Manager protects keys from other Windows users, not from programs running as you.
+  A key set in the environment or `.env` overrides the stored one. Keys pasted into a chat with an AI assistant
+  are in that transcript; rotate them at the provider. Free tiers (Gemini in particular) may use prompts to improve
+  the provider's products: don't send private data to a free-tier provider you aren't comfortable with.
 
 ## Remaining risks (by design or not yet addressed)
 

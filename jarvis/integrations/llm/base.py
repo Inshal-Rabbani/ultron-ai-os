@@ -36,9 +36,13 @@ class TurnResult:
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, retryable: bool = False):
+    """kind: rate_limit | auth | credits | timeout | network | server | bad_request | error."""
+
+    def __init__(self, message: str, retryable: bool = False, kind: str = "error", retry_after: float | None = None):
         super().__init__(message)
         self.retryable = retryable
+        self.kind = kind
+        self.retry_after = retry_after
 
 
 class ChatSession(ABC):
@@ -52,6 +56,26 @@ class ChatSession(ABC):
 class LLMProvider(ABC):
     name: str = "base"
     supports_vision: bool = False
+    hub: Any = None          # ProviderHub, attached by the router: usage log and cool-downs
+
+    def record(self, model: str, ok: bool, t0: float, input_tokens: int = 0, output_tokens: int = 0,
+               error: "LLMError | None" = None) -> None:
+        """Usage and health bookkeeping for one request (never raises)."""
+        if self.hub is None:
+            return
+        import time
+
+        try:
+            self.hub.record(self.name, "llm", ok=ok, model=model, input_tokens=input_tokens,
+                            output_tokens=output_tokens, latency_ms=int((time.time() - t0) * 1000),
+                            error_kind=error.kind if error else "", error=str(error) if error else "",
+                            retry_after=error.retry_after if error else None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def gate(self) -> tuple[bool, str] | None:
+        """The hub's verdict (enabled, key, cool-down, limits), or None without a hub."""
+        return self.hub.gate(self.name) if self.hub is not None else None
 
     @abstractmethod
     def available(self) -> tuple[bool, str]:

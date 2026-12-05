@@ -205,6 +205,9 @@ class MainWindow(QMainWindow):
         self.command_page.open_page.connect(self._open_named)
         self.command_page.send.connect(self._command_send)
         self.improve_page.quit_requested.connect(self._quit)
+        from jarvis.interface.providers_page import ProvidersPage
+
+        self.providers_page = ProvidersPage(self.s)
         self.perm_page = PermissionsPage(self.s)
         self.audit_page = AuditPage(self.s)
         self.monitor_page = MonitorPage(self.s)
@@ -220,6 +223,7 @@ class MainWindow(QMainWindow):
                            ("🛠  Improvements", self.improve_page),
                            ("📡  Monitor", self.monitor_page),
                            ("🛡  Permissions", self.perm_page),
+                           ("🔌  Providers", self.providers_page),
                            ("📜  Audit log", self.audit_page), ("🔧  Settings", self.settings_page)]:
             idx = self.stack.addWidget(page)
             b = QPushButton(name)
@@ -399,6 +403,8 @@ class MainWindow(QMainWindow):
             self.insights_page.refresh()
         elif page is self.command_page:
             self.command_page.refresh()
+        elif page is self.providers_page:
+            self.providers_page.refresh()
 
     def _command_send(self, text: str):
         """The command center's command line: same path as the chat box, then show the conversation."""
@@ -610,6 +616,8 @@ class MainWindow(QMainWindow):
                 self.improve_page.refresh()
         elif topic == events.PROVIDER_STATUS:
             self.provider_label.setText("AI core: " + self.s.router.describe())
+            if self.stack.currentWidget() is self.providers_page:
+                self.providers_page.refresh()
         elif topic == events.VOICE_STATE:
             self._voice_state = d["state"]
             self.wave.active = d["state"] in ("listening", "speaking", "recording")

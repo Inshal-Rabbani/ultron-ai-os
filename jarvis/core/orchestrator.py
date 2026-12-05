@@ -688,22 +688,30 @@ class Orchestrator:
         try:
             return run_agent(self.services, spec, text, handle, history, image_png=image_png, provider=provider)
         except LLMError as first:
-            router.refresh()
-            alternatives = [p for name, p in router.providers.items()
-                            if p is not provider and router.status().get(name, (False,))[0]]
+            if hasattr(router, "fallbacks"):     # the user's order; never a paid provider unless they allowed it
+                alternatives = router.fallbacks(provider)
+            else:
+                router.refresh()
+                alternatives = [p for name, p in router.providers.items()
+                                if p is not provider and router.status().get(name, (False,))[0]]
             if not alternatives:
                 raise
-            alt = alternatives[0]
-            self.services.activity("orchestrator", "failover",
-                                   f"{provider.name} failed ({first}); continuing on {alt.name}", handle.task.id)
-            self.services.bus.publish(events.MONITOR_ALERT, level="warning", source="failover",
-                                      text=f"AI provider {provider.name} failed; switched to {alt.name} for this task.")
-            done = [f"- {s.description}: {s.status}" + (f" ({s.verification})" if s.verification else "")
-                    for s in handle.task.steps]
-            resumed = text if not done else (
-                f"{text}\n\n[Recovery note: a previous attempt was interrupted by an AI-provider failure. "
-                f"Steps already executed (do not repeat completed ones):\n" + "\n".join(done) + "]")
-            return run_agent(self.services, spec, resumed, handle, history, image_png=image_png, provider=alt)
+            failed, err = provider, first
+            for alt in alternatives:      # each switch is announced; the next one is tried if this one fails too
+                self.services.activity("orchestrator", "failover",
+                                       f"{failed.name} failed ({err}); continuing on {alt.name}", handle.task.id)
+                self.services.bus.publish(events.MONITOR_ALERT, level="warning", source="failover",
+                                          text=f"AI provider {failed.name} failed; switched to {alt.name} for this task.")
+                done = [f"- {s.description}: {s.status}" + (f" ({s.verification})" if s.verification else "")
+                        for s in handle.task.steps]
+                resumed = text if not done else (
+                    f"{text}\n\n[Recovery note: a previous attempt was interrupted by an AI-provider failure. "
+                    f"Steps already executed (do not repeat completed ones):\n" + "\n".join(done) + "]")
+                try:
+                    return run_agent(self.services, spec, resumed, handle, history, image_png=image_png, provider=alt)
+                except LLMError as e:
+                    failed, err = alt, e
+            raise err
 
     def retry_task(self, task_id: str) -> Task | None:
         """Re-run a failed/interrupted/unverified task's objective as a new task."""

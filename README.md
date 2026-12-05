@@ -42,25 +42,47 @@ uv venv --python 3.11 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .venv\Scripts\python scripts\setup_voice.py     # wake word, Piper voice and Whisper models (~250 MB)
 ollama pull qwen2.5:7b-instruct                 # local AI model (4.7 GB, fits 8 GB VRAM)
-copy .env.example .env                          # optional: add ANTHROPIC_API_KEY for Claude
+copy .env.example .env                          # optional, for development; the app stores keys in Credential Manager
 ```
 
 ## AI providers
 
-| Provider | When used | Notes |
-|---|---|---|
-| Claude (Anthropic API) | `ANTHROPIC_API_KEY` set in `.env` | `claude-opus-5-5` for complex work, `claude-haiku-5-5` for simple requests. Server-side refusal fallback is on (`llm.anthropic_server_fallbacks`). **API usage is billed separately; Claude Pro doesn't include API credits.** |
-| Ollama (local) | no API key, or `llm.provider = "ollama"` | Default `qwen2.5:7b-instruct` (tool calling, ~5 GB VRAM). Any installed model is picked if the default is missing. |
-| Offline | neither available | Built-in commands still work (see `help`). |
+Every external service is optional. JARVIS works with no keys at all (local Ollama model, DuckDuckGo search,
+Piper voice), and each key you add makes one more service available. Manage them on the **Providers** page.
 
-You choose the provider in **Settings** (`auto` / `anthropic` / `ollama`). The router also sorts requests by
-complexity: research, coding, business and content work always goes to the stronger model.
+| Provider | Used for | Billing | Key |
+|---|---|---|---|
+| Anthropic Claude | AI model (`claude-opus-5-5` complex, `claude-haiku-5-5` simple) | **Paid.** Claude Pro doesn't include API credits | `ANTHROPIC_API_KEY` |
+| Google Gemini | AI model with images (`gemini-3.5-flash`, `-flash-lite` when rate-limited) | Free tier with limits; prompts on the free tier may be used by Google to improve its products | `GEMINI_API_KEY` |
+| OpenAI | AI model (`gpt-5`, `gpt-5-mini`) | **Paid.** ChatGPT Plus doesn't include API credits | `OPENAI_API_KEY` |
+| Groq | Fast AI model (`openai/gpt-oss-120b`, `llama-3.1-8b-instant`) | Free tier with limits | `GROQ_API_KEY` |
+| Ollama (local) | AI model, default `qwen2.5:7b-instruct` (~5 GB VRAM) | Local, free | none |
+| Tavily | Web search for research | Free tier (1,000 credits a month) | `TAVILY_API_KEY` |
+| DuckDuckGo | Web search, used when Tavily isn't available | Free | none |
+| ElevenLabs | Natural voice (Settings → Speech engine → elevenlabs) | Free tier (10,000 characters a month) | `ELEVENLABS_API_KEY` |
+| Piper (local) | Voice, and the fallback when ElevenLabs fails | Local, free | none |
+
+* **Order and fallback:** the AI order (default `anthropic, gemini, openai, groq, ollama`) picks the first provider
+  that is turned on and has a key. If it fails or hits a limit, JARVIS says so and tries the next one.
+  **Paid providers are never used as a fallback** unless you tick "Allow fallback to paid providers"; a paid
+  provider is used only when you put it first. Settings → AI provider can force one provider.
+* **Keys** are stored in Windows Credential Manager (`JARVIS/<KEY_NAME>`), never in memory or the database, and are
+  never shown again. A value in the environment or `.env` takes precedence (for development). *Move .env keys here*
+  copies keys from `.env` into Credential Manager and blanks them in the file.
+* **Connection tests** use free endpoints only (model lists, account usage), so testing costs nothing.
+  Say "test providers" or "test gemini", or use the Test buttons.
+* **Usage:** every call is logged (tokens, search credits, voice characters) per day and month. Cost is shown only
+  if you set prices (`usage.prices` in settings, per million tokens or per unit); JARVIS doesn't guess prices.
+  Optional per-provider `daily_limit` (calls) and `monthly_budget_usd` stop a provider when reached.
+* **Failures:** timeouts, rate limits and outages are retried once or twice when a short wait helps; otherwise the
+  provider cools down (rate limit: its retry time, a missing key or credits: 1 hour, 3 failures in a row: 5 minutes)
+  and the next one is used. Say "provider status" for the current state.
 
 ## What works today
 
 | Area | Status |
 |---|---|
-| Desktop UI (PySide6) | **Command center** (V2.11, the start page): one live panel each for tasks, agent activity, insights, learning and skills, research, memory, business (this month from confirmed records), paper trading (last stored valuation, kill switch), system health and security, plus status chips (AI core, safety, approvals waiting, voice), an agent-activity pulse for the last hour and a command line. Panels refresh every 5 s and on events, reflow to 3, 2 or 1 columns, and open their page when clicked; everything shown is read from stored records, with no network calls. Say **"overview"** or **"sitrep"** for the same summary in chat or by voice. Also: animated core, waveform, live CPU/RAM/GPU/VRAM, chat, task tree with per-step verification, agents panel, live activity feed, memory viewer (approve/edit/delete), Skills page (skill library and learning sessions), Research page (reports, re-check, delete), permission manager, audit viewer with integrity check, settings, tray icon, approval pop-ups, emergency stop |
+| Desktop UI (PySide6) | **Command center** (V2.11, the start page): one live panel each for tasks, agent activity, insights, learning and skills, research, memory, business (this month from confirmed records), paper trading (last stored valuation, kill switch), system health and security, plus status chips (AI core, safety, approvals waiting, voice), an agent-activity pulse for the last hour and a command line. Panels refresh every 5 s and on events, reflow to 3, 2 or 1 columns, and open their page when clicked; everything shown is read from stored records, with no network calls. Say **"overview"** or **"sitrep"** for the same summary in chat or by voice. Also: animated core, waveform, live CPU/RAM/GPU/VRAM, chat, task tree with per-step verification, agents panel, live activity feed, memory viewer (approve/edit/delete), Skills page (skill library and learning sessions), Research page (reports, re-check, delete), permission manager, Providers page (keys, on/off, connection tests, usage), audit viewer with integrity check, settings, tray icon, approval pop-ups, emergency stop |
 | Orchestrator + 9 agents | Orchestrator (delegates), Computer, Research, Engineer, Business, Trading, Content, Personal Assistant, Memory, plus the Security gate. Each agent can only use its own tool set |
 | Task engine | Plan → authorize → execute → verify → retry → report. Dependency-ordered parallel steps, background execution, cancellation, retry with backoff, state persisted in SQLite, tasks found "interrupted" on restart. A task counts as **completed** only if every state-changing step verified |
 | Scheduler | Persistent reminders (`in 10 minutes`, `14:30`, `tomorrow 9:00`), intervals, daily briefing. Jobs record consecutive failures |
@@ -79,11 +101,11 @@ complexity: research, coding, business and content work always goes to the stron
 | Monitoring & recovery | Background monitor (5 s tick). Alerts when CPU or RAM stay high for 60 s+, VRAM is nearly full, the GPU runs hot, disk space is low or the battery is low, with a 10-minute cooldown per alert. Also flags AI-provider changes and outages, and tasks with no progress for 5 min. Restarts the scheduler if its thread dies. Crash hooks log any uncaught error from any thread and show an alert. Watchers notify you when a process exits, a download finishes (ignores `.crdownload`/`.part` files) or new files land in a folder. **Monitor** page shows health checks, watchers and alert history |
 | Agent recovery | AI-provider errors that are temporary are retried with backoff. Failed tool calls come back with a targeted recovery hint (e.g. "call list_windows"). Repeating an identical failing call is flagged, and after several failures in a row the agent is told to stop and report. If the AI provider fails mid-task, the task continues on the other provider, with a summary of the steps already done so they aren't repeated. **Retry selected** on the Tasks page re-runs failed or interrupted tasks |
 | Security review | Audited 2026-12-03 ([SECURITY.md](SECURITY.md)): 8 findings fixed with regression tests (obfuscated and encoded commands, secret-file coverage, agents changing JARVIS's own files, untrusted file and window content, SSRF/redirects, dangerous URI schemes and scripts, process limits). Dependency scan clean |
-| Tests | 375 automated tests (command-center overview: every section, figures from records, no network, one broken section isolated, read-only; proactive insights: detectors, lifecycle, notification preferences and quiet hours, user-only actions, briefing; trading lab: indicators, no-look-ahead strategies, backtest costs, overfitting checks, data quality, paper-trading limits, kill switch and user-only resume; business ledger, CSV import, analytics and number checks, security, memory domains and semantic search, research engine, self-improvement on a throwaway git repo, files, tasks, agents, providers, monitoring, voice, learning engine, off-screen GUI tests: approval dialog, emergency stop, Command center, Insights, Skills, Research, Improvements, Business and Trading pages). About 70% line coverage; the uncovered code is mostly live mic, screen and browser paths, which are deliberately not exercised against your real apps |
+| Tests | 394 automated tests (provider hub: key storage never touched by tests, log redaction, paid providers never a silent fallback, cool-downs, limits, usage, Gemini and OpenAI-compatible tool calling with fake HTTP; command-center overview: every section, figures from records, no network, one broken section isolated, read-only; proactive insights: detectors, lifecycle, notification preferences and quiet hours, user-only actions, briefing; trading lab: indicators, no-look-ahead strategies, backtest costs, overfitting checks, data quality, paper-trading limits, kill switch and user-only resume; business ledger, CSV import, analytics and number checks, security, memory domains and semantic search, research engine, self-improvement on a throwaway git repo, files, tasks, agents, providers, monitoring, voice, learning engine, off-screen GUI tests: approval dialog, emergency stop, Command center, Insights, Skills, Research, Improvements, Business, Trading and Providers pages). About 70% line coverage; the uncovered code is mostly live mic, screen and browser paths, which are deliberately not exercised against your real apps |
 | Packaging | PyInstaller one-folder `JARVIS.exe` with bundled voice models, per-user installer and uninstaller scripts, zip, optional Inno Setup script. Never requests administrator rights |
 | Look & personality | Holographic HUD: arc-reactor core with power-up animation, circular system gauges, hex-grid backdrop, boot log. JARVIS talks like a witty companion, addresses you as you choose (Settings → "JARVIS calls you"), and replies in your language and script: English, Hindi (Devanagari), Hinglish in Roman letters, or Urdu. It never invents facts such as weather |
 | Clap to open | Clap twice (then stay quiet for a moment) and JARVIS comes to the front and greets you. Typing, talking and other sounds right before or after the claps don't count, so keyboard clicks don't trigger it. Closing the window keeps JARVIS in the tray; quit from the tray menu. Optional **Start with Windows** (Settings) starts it hidden in the tray. The microphone is analysed in memory only. Sensitivity is adjustable. Only one copy runs at a time; launching it again brings the running one up |
-| Voice | Hands-free and on by default: just say **"Jarvis"** (or "Hey Jarvis"). JARVIS answers "Yes, sir?" and listens, or say it in one go ("Jarvis, what time is it?"). After each answer it keeps listening for a few seconds, so you can carry on talking without the wake word; "thank you" or "that's all" ends the conversation. Every reply is spoken (Settings → Spoken replies), and answers to spoken questions are kept to one or two sentences. Saying "Jarvis" while it talks interrupts it. Wake word: openWakeWord, with faint hits confirmed by the transcript; STT: faster-whisper (English); voice: Piper (SAPI fallback). Push-to-talk (hold **F9**) still works |
+| Voice | Hands-free and on by default: just say **"Jarvis"** (or "Hey Jarvis"). JARVIS answers "Yes, sir?" and listens, or say it in one go ("Jarvis, what time is it?"). After each answer it keeps listening for a few seconds, so you can carry on talking without the wake word; "thank you" or "that's all" ends the conversation. Every reply is spoken (Settings → Spoken replies), and answers to spoken questions are kept to one or two sentences. Saying "Jarvis" while it talks interrupts it. Wake word: openWakeWord, with faint hits confirmed by the transcript; STT: faster-whisper (English); voice: Piper (SAPI fallback), or ElevenLabs if you pick it (falls back to Piper). Push-to-talk (hold **F9**) still works |
 
 ## Security model
 
@@ -94,7 +116,7 @@ complexity: research, coding, business and content work always goes to the stron
 * **Never allowed, even with approval:** changes to Defender, the firewall, boot config or UAC; deleting shadow
   copies; formatting disks; download-and-execute; credential dumping; writing to `C:\Windows`,
   `Program Files` or `ProgramData`; reading or modifying `.env`, key or credential files; entering passwords or payment data.
-* Secrets live only in `.env`. They are stripped from the environment of child processes and redacted in approval prompts and the audit log.
+* API keys live in Windows Credential Manager (or `.env` for development). They are stripped from the environment of child processes, and every key value JARVIS has used is redacted from logs, approval prompts, the audit log and provider error messages.
 * Credentials never enter memory: the memory store refuses passwords, API keys, tokens, private keys, card numbers and Aadhaar/PAN numbers, and chat history and skills are redacted.
 * **Audit log:** each entry is hash-chained to the previous one. *Audit log → Verify integrity* detects tampering.
 * **Emergency stop:** the UI button, `Ctrl+Shift+Esc` inside the app, the global hotkey `Ctrl+Alt+Shift+X`,
@@ -132,7 +154,8 @@ jarvis/business/        V2.8 business: money, ledger + CSV import, analytics, op
 jarvis/proactive/       V2.10 proactive intelligence: detectors, insights, notification policy, briefing
 jarvis/trading/         V2.9 trading lab (simulation): market data, indicators, strategies, backtests, paper broker
 jarvis/security/        permissions/approvals/emergency stop, guard rules, audit log
-jarvis/integrations/llm Anthropic, Ollama, model router
+jarvis/integrations/     providers.py (V2.12 provider hub: on/off, keys, usage, limits, cool-downs, connection tests)
+jarvis/integrations/llm Anthropic, Gemini, OpenAI, Groq, Ollama adapters, shared HTTP error handling, model router
 jarvis/voice/           wake word + recording service, STT, TTS
 jarvis/interface/       PySide6 UI
 config/ data/ logs/     settings, database/models/workspace, logs (git-ignored)
@@ -147,7 +170,7 @@ SECURITY.md             security review, fixes and residual risks
 1. ✅ Foundation & environment
 2. ✅ Desktop application
 3. ✅ Voice (wake word, STT, TTS, push-to-talk). Next: tune the wake threshold on your microphone and add a custom voice choice in the UI
-4. ✅ AI providers (Claude + Ollama, complexity routing)
+4. ✅ AI providers (Claude, Gemini, OpenAI, Groq, Ollama; complexity routing, fallback without silent paid use)
 5. ✅ Persistent memory
 6. ✅ Computer and browser automation. Next: richer vision-guided UI recovery
 7. ✅ Agents & orchestration. Next: parallel delegation of independent sub-tasks

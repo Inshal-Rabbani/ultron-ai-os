@@ -1,5 +1,8 @@
+import os
 import shutil
 import sys
+
+os.environ["JARVIS_CREDENTIAL_STORE"] = "off"   # tests never read or write the real Windows Credential Manager
 from pathlib import Path
 
 import pytest

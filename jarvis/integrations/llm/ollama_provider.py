@@ -50,13 +50,21 @@ class OllamaSession(ChatSession):
             body["tools"] = self.tools
         if self.json_mode:
             body["format"] = "json"      # Ollama constrains the reply to valid JSON
+        t0 = time.time()
         try:
             r = httpx.post(f"{self.p.host}/api/chat", json=body, timeout=self.p.timeout)
         except httpx.HTTPError as e:
-            raise LLMError(f"Cannot reach Ollama at {self.p.host}: {e}", retryable=True) from e
+            err = LLMError(f"Cannot reach Ollama at {self.p.host}: {e}", retryable=True,
+                           kind="timeout" if isinstance(e, httpx.TimeoutException) else "network")
+            self.p.record(self.model, False, t0, error=err)
+            raise err from e
         if r.status_code != 200:
-            raise LLMError(f"Ollama error {r.status_code}: {r.text[:300]}")
+            err = LLMError(f"Ollama error {r.status_code}: {r.text[:300]}",
+                           kind="server" if r.status_code >= 500 else "bad_request")
+            self.p.record(self.model, False, t0, error=err)
+            raise err
         data = r.json()
+        self.p.record(self.model, True, t0, data.get("prompt_eval_count", 0) or 0, data.get("eval_count", 0) or 0)
         msg = data.get("message", {})
         self.messages.append({k: v for k, v in msg.items() if k in ("role", "content", "tool_calls")})
         calls = []
@@ -131,6 +139,9 @@ class OllamaProvider(LLMProvider):
             log.info("Ollama warm-up failed: %s", e)
 
     def available(self) -> tuple[bool, str]:
+        g = self.gate()
+        if g is not None and not g[0]:
+            return g
         try:
             httpx.get(f"{self.host}/api/version", timeout=5).raise_for_status()
         except Exception as e:

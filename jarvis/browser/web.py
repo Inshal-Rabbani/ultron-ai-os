@@ -1,7 +1,9 @@
 """Internet research tools: web search and page reading. Output is always marked untrusted."""
 from __future__ import annotations
 
+import logging
 import re
+import time
 
 import httpx
 
@@ -11,9 +13,77 @@ from jarvis.security.guard import check_public_url, detect_injection, wrap_untru
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JARVIS/0.1"
 MAX_CHARS = 15_000
 MAX_REDIRECTS = 5
+log = logging.getLogger(__name__)
+TAVILY_URL = "https://api.tavily.com/search"
 
 
-def search(query: str, max_results: int = 8) -> list[dict]:
+def search_engine(hub=None) -> str:
+    """'tavily' or 'duckduckgo': Tavily when chosen (or auto) and usable, else the keyless DuckDuckGo."""
+    from jarvis.integrations.providers import get_hub
+
+    hub = hub or get_hub()
+    if hub is None:
+        return "duckduckgo"
+    want = hub.settings.get("search.engine", "auto")
+    if want in ("auto", "tavily") and hub.gate("tavily")[0]:
+        return "tavily"
+    return "duckduckgo"
+
+
+def search(query: str, max_results: int = 8, hub=None) -> list[dict]:
+    """Web search: Tavily if configured and usable, otherwise (or if it fails) DuckDuckGo, which is free."""
+    from jarvis.integrations.providers import get_hub
+
+    hub = hub or get_hub()
+    if search_engine(hub) == "tavily":
+        try:
+            return tavily_search(query, max_results, hub)
+        except Exception as e:  # noqa: BLE001  (falling back to a free engine is always allowed)
+            log.warning("Tavily search failed (%s); using DuckDuckGo", e)
+    t0 = time.time()
+    try:
+        rows = ddg_search(query, max_results)
+    except Exception as e:
+        if hub is not None:
+            hub.record("duckduckgo", "search", ok=False, error_kind="network", error=str(e)[:200],
+                       latency_ms=int((time.time() - t0) * 1000))
+        raise
+    if hub is not None:
+        hub.record("duckduckgo", "search", ok=True, units=1, unit_name="searches",
+                   latency_ms=int((time.time() - t0) * 1000))
+    return rows
+
+
+def tavily_search(query: str, max_results: int, hub) -> list[dict]:
+    from jarvis.security.credentials import get as get_key, redact
+
+    key = get_key("TAVILY_API_KEY")
+    if not key:
+        raise RuntimeError("TAVILY_API_KEY is not set")
+    t0 = time.time()
+    timeout = float(hub.settings.get("providers.tavily.timeout_s", 0) or 30)
+    try:
+        r = httpx.post(TAVILY_URL, headers={"Authorization": f"Bearer {key}"}, timeout=timeout,
+                       json={"query": query, "max_results": max(1, min(int(max_results), 20)),
+                             "search_depth": "basic"})
+    except httpx.HTTPError as e:
+        hub.record("tavily", "search", ok=False, error_kind="timeout" if isinstance(e, httpx.TimeoutException)
+                   else "network", error=type(e).__name__, latency_ms=int((time.time() - t0) * 1000))
+        raise RuntimeError(f"Tavily unreachable ({type(e).__name__})") from e
+    ms = int((time.time() - t0) * 1000)
+    if r.status_code != 200:
+        kind = {401: "auth", 403: "auth", 429: "rate_limit", 432: "credits", 433: "credits"}.get(
+            r.status_code, "server" if r.status_code >= 500 else "bad_request")
+        msg = redact(r.text[:200])
+        hub.record("tavily", "search", ok=False, error_kind=kind, error=f"HTTP {r.status_code}: {msg}", latency_ms=ms)
+        raise RuntimeError(f"Tavily HTTP {r.status_code}")
+    rows = r.json().get("results") or []
+    hub.record("tavily", "search", ok=True, units=1, unit_name="credits", latency_ms=ms)
+    return [{"title": x.get("title", ""), "url": x.get("url", ""), "snippet": (x.get("content") or "")[:500]}
+            for x in rows if x.get("url")]
+
+
+def ddg_search(query: str, max_results: int = 8) -> list[dict]:
     try:
         from ddgs import DDGS
     except ImportError:
@@ -77,7 +147,8 @@ def safe_get(url: str, timeout: float = 20) -> httpx.Response:
 
 
 def register(reg: ToolRegistry) -> None:
-    @tool(reg, "web_search", "Search the internet (DuckDuckGo). Returns titles, URLs and snippets.",
+    @tool(reg, "web_search", "Search the internet (Tavily when configured, else DuckDuckGo). Returns titles, URLs "
+          "and snippets.",
           {"query": {"type": "string"}, "max_results": {"type": "integer"}}, ["query"])
     def web_search(ctx: ToolContext, query: str, max_results: int = 8) -> ToolResult:
         try:

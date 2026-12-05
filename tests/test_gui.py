@@ -47,7 +47,7 @@ def chat_text(w):
 
 def test_window_and_all_pages_render(win, qtbot):
     assert win.isVisible() and win.width() >= 1000
-    assert win.stack.count() == 15 == len(win.nav_buttons)
+    assert win.stack.count() == 16 == len(win.nav_buttons)
     assert win.stack.currentWidget() is win.command_page       # V2.11: the command center is the landing page
     for i in range(win.stack.count()):
         win._nav(i)
@@ -536,3 +536,41 @@ def test_start_page_setting(jarvis, qtbot, monkeypatch):
         w.tray.hide()
         w.bridge.close()
         w.deleteLater()
+
+
+def test_providers_page_lists_toggles_and_never_shows_keys(win, jarvis, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    s = jarvis.services
+    page = win.providers_page
+    win._nav(win.stack.indexOf(page))
+    names = [page.table.item(i, 0).data(Qt.UserRole) for i in range(page.table.rowCount())]
+    assert {"anthropic", "gemini", "openai", "groq", "ollama", "tavily", "duckduckgo", "elevenlabs", "piper"} <= set(names)
+    row = names.index("anthropic")
+    assert page.table.item(row, 2).text().lower().startswith("paid")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.test-value-that-must-never-appear-0123456789")
+    page.refresh()
+    shown = " ".join(page.table.item(i, j).text() for i in range(page.table.rowCount())
+                     for j in range(page.table.columnCount()))
+    assert "test-value-that-must-never-appear" not in shown + page.summary.text() + page.detail.text()
+
+    page.table.selectRow(names.index("groq"))                              # turn a provider off and on again
+    assert page.hub is s.extras["provider_hub"] and page.hub.enabled("groq")
+    page.buttons["Turn on/off"].click()
+    assert not page.hub.enabled("groq") and page.table.item(names.index("groq"), 4).text() == "off"
+    page.buttons["Turn on/off"].click()
+    assert page.hub.enabled("groq")
+
+    warned = []                                                            # tests never write the real store
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("gsk_" + "x" * 40, True))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
+    page.buttons["Set key…"].click()
+    assert warned and "turned off" in warned[0] and "gsk_" not in warned[0]
+
+    page.order.setText("nonsense, gemini")                                 # bad order is refused, not saved
+    page.order.editingFinished.emit()
+    assert "nonsense" not in page.order.text() and len(warned) == 2
+    page.order.setText("ollama, gemini")
+    page.order.editingFinished.emit()
+    assert page.hub.llm_order()[:2] == ["ollama", "gemini"]

@@ -59,8 +59,6 @@ class AnthropicSession(ChatSession):
         return self._call()
 
     def _call(self) -> TurnResult:
-        import anthropic
-
         kwargs: dict[str, Any] = dict(
             model=self.model,
             max_tokens=16000,
@@ -71,6 +69,22 @@ class AnthropicSession(ChatSession):
         if self.tools:
             kwargs["tools"] = self.tools
         client = self.p.client()
+        import time as _time
+
+        t0 = _time.time()
+        try:
+            resp = self._create(client, kwargs)
+        except LLMError as e:
+            self.p.record(self.model, False, t0, error=e)
+            raise
+        usage = getattr(resp, "usage", None)
+        self.p.record(self.model, True, t0, getattr(usage, "input_tokens", 0) or 0,
+                      getattr(usage, "output_tokens", 0) or 0)
+        return self._result(resp)
+
+    def _create(self, client, kwargs):
+        import anthropic
+
         use_fallback = self.p.fallbacks_enabled and self.model in _FALLBACK_MODELS
         try:
             while True:
@@ -81,24 +95,40 @@ class AnthropicSession(ChatSession):
                         resp = client.messages.create(**kwargs)
                     break
                 except anthropic.BadRequestError as e:
+                    if "credit balance" in str(e).lower():
+                        raise LLMError("The Anthropic API account has no credits. API credits are bought separately "
+                                       "at console.anthropic.com; a Claude Pro subscription does not include them.",
+                                       kind="credits") from e
                     if use_fallback and "fallback" in str(e).lower():
                         log.warning("Server-side fallbacks rejected; continuing without them")
                         self.p.fallbacks_enabled = use_fallback = False
                         continue
                     raise
         except anthropic.AuthenticationError as e:
-            raise LLMError("Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env.") from e
+            raise LLMError("Anthropic API key was rejected. Check ANTHROPIC_API_KEY on the Providers page.",
+                           kind="auth") from e
         except anthropic.PermissionDeniedError as e:
-            raise LLMError(f"Anthropic API permission denied: {e}") from e
+            raise LLMError(f"Anthropic API permission denied: {e}", kind="auth") from e
         except anthropic.NotFoundError as e:
-            raise LLMError(f"Model '{self.model}' not found for this API key.") from e
+            raise LLMError(f"Model '{self.model}' not found for this API key.", kind="bad_request") from e
         except anthropic.RateLimitError as e:
-            raise LLMError("Anthropic rate limit reached; try again shortly.", retryable=True) from e
+            ra = None
+            try:
+                ra = float(e.response.headers.get("retry-after", "") or 0) or None
+            except Exception:  # noqa: BLE001
+                pass
+            raise LLMError("Anthropic rate limit reached; try again shortly.", retryable=True, kind="rate_limit",
+                           retry_after=ra) from e
+        except anthropic.APITimeoutError as e:
+            raise LLMError("The Anthropic API did not answer in time.", retryable=True, kind="timeout") from e
         except anthropic.APIStatusError as e:
-            raise LLMError(f"Anthropic API error {e.status_code}: {e.message}", retryable=e.status_code >= 500) from e
+            raise LLMError(f"Anthropic API error {e.status_code}: {e.message}", retryable=e.status_code >= 500,
+                           kind="server" if e.status_code >= 500 else "bad_request") from e
         except anthropic.APIConnectionError as e:
-            raise LLMError("Cannot reach the Anthropic API (network).", retryable=True) from e
+            raise LLMError("Cannot reach the Anthropic API (network).", retryable=True, kind="network") from e
+        return resp
 
+    def _result(self, resp) -> TurnResult:
         # Append the full content (thinking/fallback blocks included) unchanged.
         self.messages.append({"role": "assistant", "content": resp.content})
         text_parts, calls = [], []
@@ -143,8 +173,11 @@ class AnthropicProvider(LLMProvider):
         return self._client
 
     def available(self) -> tuple[bool, str]:
+        g = self.gate()
+        if g is not None and not g[0]:
+            return g
         if not secret("ANTHROPIC_API_KEY"):
-            return False, "No ANTHROPIC_API_KEY in .env"
+            return False, "No ANTHROPIC_API_KEY (add it on the Providers page)"
         try:
             import anthropic  # noqa: F401
         except ImportError:

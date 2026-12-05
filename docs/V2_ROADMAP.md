@@ -53,7 +53,7 @@ Each milestone ships as working code with tests; nothing is listed as done until
 | V2.9 | Trading lab (separate package): data via authorised APIs, indicators, backtester with fees/slippage, paper trading, risk limits, kill switch; live trading out of scope until explicitly authorised | 6 | **done**, stages A–E (`trading/`: `data.py`, `indicators.py`, `strategies.py`, `backtest.py`, `paper.py`, `lab.py`, `tools.py`; Trading page). Stage F (live) not built |
 | V2.10 | Proactive intelligence: briefings, stalled-project detection, skill recommendations | 8 | **done** (`proactive/`: `insights.py`, `detectors.py`, `engine.py`, `briefing.py`, `tools.py`; Insights page) |
 | V2.11 | Command-center UI: skill library, learning progress, research, business, trading dashboards | 9 | **done** (`core/overview.py`, `interface/command_page.py`; Command center is the start page) |
-| V2.12 | Credentials: Windows Credential Manager via keyring, migrate `.env` secrets | 10 | planned |
+| V2.12 | Credentials in Windows Credential Manager, `.env` migration; multi-provider hub (Anthropic, Gemini, OpenAI, Groq, Ollama, Tavily, ElevenLabs) with fallback, connection tests, usage and limits | 10 | **done** (`security/credentials.py`, `integrations/providers.py`, `integrations/llm/*`, Providers page) |
 
 ## 3. Mastery stages (V2.1)
 
@@ -441,3 +441,52 @@ missing was one place that shows all of them live. Where each item lives now:
 pixels wide (display scaling 125%), so it uses 2 columns; maximised, it uses 3. The first render clipped the third
 column, because long unbroken text (`Jarvis._start_memory_index.<locals>`) and letter-spaced titles set a minimum
 width. Panels now take their column's width and wrap such names.
+
+## 14. How V2.12 works (providers and credentials)
+
+The spec asked for six providers (Anthropic, Gemini, OpenAI, Tavily, ElevenLabs, Groq) behind one architecture,
+with keys protected, providers switchable on their own, fallback, connection tests, usage and cost monitoring, and
+no silent use of paid services. Nothing that worked before was removed: Ollama, DuckDuckGo and Piper stay as the
+free, keyless defaults.
+
+* **Credentials** (`security/credentials.py`): keys are read from the environment first (development), then from
+  Windows Credential Manager (`JARVIS/<KEY_NAME>`, written with `win32cred`, local-machine persistence). Values are
+  never returned to the UI, tools or logs: the UI and reports only say *stored*, *from .env* or *not set*. Every value
+  handed out is remembered in memory so `RedactFilter` (on every log handler) and `redact()` (provider error text)
+  can replace it; new patterns in `security/secrets.py` also catch Google, Tavily, Groq and ElevenLabs key shapes.
+  `migrate_env` moves keys from `.env` into Credential Manager and blanks them in the file. Tests run with
+  `JARVIS_CREDENTIAL_STORE=off`, so they can never read or write real keys.
+* **Hub** (`integrations/providers.py`): one `ProviderInfo` per service (kind, key name, billing: paid, free tier,
+  local or free). `gate()` decides whether a provider may be used now: turned on, key present, not cooling down,
+  under its optional daily call limit and monthly budget. `Health` is a small circuit breaker: rate limit → its
+  Retry-After (5 s to 1 h), bad key or no credits → 1 hour, three failures in a row → 5 minutes; a bad request
+  doesn't count. `UsageLog` (table `provider_usage`) records every call: tokens, search credits or voice
+  characters, latency, outcome. **Cost is recorded only when the user sets a price**; there are no built-in prices
+  to go stale or be wrong.
+* **Connection tests** call only free endpoints: model lists (Anthropic, Gemini, OpenAI, Groq), Tavily `/usage`,
+  ElevenLabs `/v1/user/subscription`, a DuckDuckGo query, Ollama and the Piper voice file. Tools `test_providers`
+  and `provider_status` (both read-only); commands "test providers", "test gemini", "provider status".
+* **Adapters** (`integrations/llm/`): Gemini (`generateContent`, function calling with thought signatures kept,
+  images, JSON mode, lighter fallback model on a quota limit) and OpenAI-compatible chat completions (OpenAI, Groq)
+  use `httpx` only, so no new dependencies. `http.post_json` maps errors to kinds (rate_limit, auth, credits,
+  timeout, network, server, bad_request), waits and retries only when a short wait can help (Retry-After ≤ 15 s;
+  a quota-exceeded 429 is not retried, it goes to the cool-down), and redacts error text. Anthropic and Ollama now
+  record usage and failures through the same path. The Anthropic adapter says plainly when the account has no API
+  credits, and that Claude Pro doesn't include them.
+* **Router and fallback** (`llm/router.py`, orchestrator): the order (default `anthropic, gemini, openai, groq,
+  ollama`; or a forced `llm.provider`) picks the first usable provider. On failure the orchestrator announces the
+  switch and tries the next usable one. **Paid providers (Anthropic, OpenAI) are skipped as fallbacks unless
+  `llm.allow_paid_fallback` is on**; `skipped_paid()` lists them so the UI can say what was held back.
+* **Search and voice:** `web.search` uses Tavily when usable (setting `search.engine`: auto, tavily, duckduckgo)
+  and falls back to DuckDuckGo. `ElevenLabsTTS` streams PCM and falls back to the local Piper voice on any failure;
+  it is only used when chosen in Settings, because the free tier has a small character allowance.
+* **Providers page:** table of all nine services (used for, billing, key state, on/off, status, today and month
+  usage), Set key (password field, straight into Credential Manager, audited), Remove key (confirmed), Turn on/off,
+  Test, Test all, Move .env keys here, the AI order, the paid-fallback switch and the web search choice.
+* **Protected:** `credentials.py` (under `jarvis/security/`), `providers.py`, `llm/router.py` and `llm/http.py` are
+  on the self-improvement protected list.
+
+**Checked with the user's real keys (2026-12-05):** Gemini, Tavily and ElevenLabs keys accepted by the connection
+tests; a Gemini session called a tool, received the result and answered from it; JSON mode returned valid JSON;
+research search ran through Tavily (1 credit). Gemini Pro models are rate-limited to zero on the free tier, so the
+default is `gemini-3.5-flash`. OpenAI, Groq and Anthropic have no keys and show "no key"; nothing was bought.

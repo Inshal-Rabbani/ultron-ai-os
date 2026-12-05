@@ -52,6 +52,9 @@ def build_tools(settings: Settings) -> ToolRegistry:
     business_tools.register(reg)
     proactive_tools.register(reg)
     overview.register(reg)
+    from jarvis.integrations import providers as provider_tools
+
+    provider_tools.register(reg)
     try:                                  # the trading lab is a separate module: its failure must not stop JARVIS
         from jarvis.trading import tools as trading_tools
 
@@ -104,7 +107,11 @@ class Jarvis:
         kwargs = {"policy_file": policy_path} if policy_path else {}
         self.security = SecurityManager(self.bus, self.audit, self.settings.get("security.approval_timeout_s", 120), **kwargs)
         self.services = Services(self.settings, self.bus, self.store, self.audit, self.security, build_tools(self.settings))
-        self.services.router = ModelRouter(self.settings, self.bus)
+        from jarvis.integrations.providers import ProviderHub
+
+        self.provider_hub = ProviderHub(self.settings, self.store)   # usage, cool-downs, connection tests
+        self.services.extras["provider_hub"] = self.provider_hub
+        self.services.router = ModelRouter(self.settings, self.bus, self.provider_hub)
         self.services.tasks = TaskEngine(self.services)
         self.services.scheduler = Scheduler(self.services)
         self.services.monitor = Monitor(self.services)

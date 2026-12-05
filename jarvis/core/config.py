@@ -77,7 +77,28 @@ DEFAULTS: dict[str, Any] = {
         "ollama_model": "qwen2.5:7b-instruct",
         "max_tool_iterations": 15,
         "request_timeout_s": 120,
+        # V2.12: the first enabled provider with a key is preferred; the others are fallbacks. A provider billed as
+        # "paid" (Anthropic, OpenAI) is never a fallback unless allow_paid_fallback is on.
+        "order": ["anthropic", "gemini", "openai", "groq", "ollama"],
+        "allow_paid_fallback": False,
+        "gemini_model_complex": "gemini-3.5-flash",
+        "gemini_model_simple": "gemini-3.5-flash",
+        "gemini_model_fallback": "gemini-3.5-flash-lite",
+        "gemini_thinking_complex": "medium",
+        "gemini_thinking_simple": "low",
+        "openai_model_complex": "gpt-5",
+        "openai_model_simple": "gpt-5-mini",
+        "groq_model_complex": "openai/gpt-oss-120b",
+        "groq_model_simple": "llama-3.1-8b-instant",
     },
+    # V2.12 providers: enabled, optional daily call limit and monthly budget (USD, needs usage.prices) per provider
+    "providers": {name: {"enabled": True, "daily_limit": 0, "monthly_budget_usd": 0, "timeout_s": 0}
+                  for name in ("anthropic", "gemini", "openai", "groq", "ollama", "tavily", "duckduckgo",
+                               "elevenlabs", "piper")},
+    # Optional prices for cost estimates: {"gemini/gemini-3.5-flash": [usd_per_1M_input, usd_per_1M_output],
+    # "tavily": [usd_per_credit]}. Without a price the cost stays "not tracked"; nothing is guessed.
+    "usage": {"prices": {}},
+    "search": {"engine": "auto"},      # auto (Tavily if its key is set and it's enabled, else DuckDuckGo) | tavily | duckduckgo
     "voice": {
         "enabled": True,              # speech in and out
         "always_listen": True,        # wake word on from the start: say "Jarvis" and talk, no button
@@ -193,8 +214,10 @@ def load_secrets() -> None:
 
 
 def secret(name: str) -> str | None:
-    value = os.environ.get(name, "").strip()
-    return value or None
+    """An API key: the environment / .env first, then Windows Credential Manager. Never log or display it."""
+    from jarvis.security import credentials
+
+    return credentials.get(name)
 
 
 def ensure_dirs() -> None:
