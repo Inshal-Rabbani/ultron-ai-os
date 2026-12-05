@@ -14,6 +14,7 @@ from jarvis.browser import web as web_tools
 from jarvis.computer import files as file_tools
 from jarvis.computer import screen as screen_tools
 from jarvis.computer import coding as coding_tools
+from jarvis.computer import documents as document_tools
 from jarvis.computer import shell as shell_tools
 from jarvis.computer import apps_weather as apps_tools
 from jarvis.computer import system_control as system_tools
@@ -47,6 +48,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     screen_tools.register(reg)
     shell_tools.register(reg)
     coding_tools.register(reg)
+    document_tools.register(reg, settings)
     web_tools.register(reg)
     browser_tools.register(reg)
     memory_tools.register(reg)

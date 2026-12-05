@@ -104,6 +104,15 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
 * **Risk:** code the agent writes and runs executes as your Windows user. Packages from PyPI or npm are third-party
   code; with obey mode on they install without a prompt.
 
+## Documents (2.16)
+
+* Document text (PDF, Word, Excel, PowerPoint, CSV, HTML) is untrusted content: wrapped and injection-checked like
+  any file; search results too. Credential files are refused.
+* Creating and editing follow the file tools' rules: the workspace is routine; other places, overwrites and edits
+  are destructive-level (ask unless obey mode); protected and JARVIS paths are refused; an existing file is copied
+  to `data/sandbox/backups/documents` before it is replaced or changed. PDF tools never modify their inputs.
+* Excel files are opened with openpyxl, which never runs macros; `.xlsm` macros are kept, not executed.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

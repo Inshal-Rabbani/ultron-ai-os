@@ -21,6 +21,10 @@ beautifulsoup4==4.15.0
 # Learning engine (V2): YouTube captions and PDF text
 youtube-transcript-api==1.2.6
 pypdf==7.2.0
+# Documents (2.16): Word and Excel files; Markdown for PDF/Word output
+python-docx==1.2.0
+openpyxl==3.1.5
+markdown-it-py==4.3.0
 # Voice (models: python scripts/setup_voice.py)
 sounddevice==0.5.6
 faster-whisper==1.2.1

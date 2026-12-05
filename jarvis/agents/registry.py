@@ -28,6 +28,8 @@ BUSINESS = ["business_summary", "list_transactions", "inventory_status", "list_o
 TRADING = ["market_analysis", "run_backtest", "check_overfitting", "compare_strategies", "paper_status", "paper_order",
            "propose_paper_bot", "trading_journal", "set_price_alert", "halt_trading"]   # paper only: no live orders
 PROACTIVE = ["list_insights", "project_progress", "skill_recommendations"]   # read-only: accepting is the user's
+DOCS = ["read_document", "search_documents", "create_document", "create_spreadsheet", "edit_spreadsheet",
+        "edit_word_document", "pdf_tools"]
 OBJECTIVES = ["list_objectives", "objective_status"]   # read-only: only the user starts or controls an objective
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
@@ -36,7 +38,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows", "volume",
+              FILE_READ + DOCS + ["write_document", "open_application", "take_screenshot", "list_windows", "volume",
                            "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
                            "end_process", "network_status", "find_app", "install_app", "update_apps",
                            "uninstall_app", "weather"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES,
@@ -46,7 +48,20 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You operate the Windows desktop. Inspect before acting (list_windows, inspect_window, take_screenshot), "
               "act with UI Automation tools, then verify the new state (screenshot or inspect). Use mouse_click only "
               "when no structured control exists. For file organisation, preview with dry_run before applying.",
-              DESKTOP + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR),
+              DESKTOP + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR + DOCS),
+    AgentSpec("documents", "documents agent",
+              "read, summarise, search, create and edit PDFs, Word documents, Excel spreadsheets, PowerPoint text "
+              "and CSV files: reports, letters, CVs, invoices, tables, charts, merging or splitting PDFs",
+              "You handle office documents. Read with read_document (long PDFs page range by page range) and quote "
+              "figures exactly as the document gives them; say when a PDF is scanned and has no text. Find files "
+              "with search_files or search_documents. Write documents in Markdown with create_document: real "
+              "headings, short paragraphs, lists and tables, complete content (no placeholders like [Your Name] "
+              "unless the user must fill them in, and then say so). Spreadsheets: create_spreadsheet with a header "
+              "row, real numbers and formulas (=SUM, =AVERAGE) for totals, a chart when it helps; edit_spreadsheet "
+              "for changes. Change Word files with edit_word_document. PDFs: pdf_tools to merge, extract or rotate. "
+              "Save where the user asked (e.g. ~/Desktop or ~/Documents), otherwise the workspace, tell them the "
+              "path, and offer to open it (open_application with the file path).",
+              DOCS + FILE_READ + ["open_application", "write_document", "move_path", "create_folder"] + WEB[:1]),
     AgentSpec("research", "research agent",
               "internet research, comparing sources, reading documents, structured reports",
               "You research topics on the internet. For a quick fact, search and open one or two sources and cite "
@@ -82,7 +97,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "number's source; research markets and competitors with business_research; plan cheap experiments "
               "with plan_experiment. Customer replies are drafts (draft_support_reply). You cannot and must not "
               "publish, post, message customers, buy, or spend money: tell the user what to do instead.",
-              BUSINESS + WEB + ["write_document", "search_memory", "list_projects", "update_project", "project_history"]
+              BUSINESS + WEB + ["read_document", "create_spreadsheet", "create_document", "write_document", "search_memory", "list_projects", "update_project", "project_history"]
               + FILE_READ + SKILLS[:3] + RESEARCH[1:]),
     AgentSpec("trading", "trading research agent",
               "markets, technical indicators, strategy backtests, overfitting checks, paper trading, price alerts",
@@ -131,6 +146,8 @@ ROUTES: list[tuple[str, str]] = [
     ("trading", r"\b(trading|trade|backtest\w*|paper (?:account|trad\w*|orders?)|crypto\w*|bitcoin|btc\w*|eth(?:ereum|usdt)?|"
                 r"rsi|macd|bollinger|moving averages?|candles?|indicators?|strateg(?:y|ies)|portfolio|drawdown|sharpe|"
                 r"price alert|stock market|shares|nifty|sensex|overfit\w*)\b"),
+    ("documents", r"\b(pdfs?|word (?:document|file|doc)|docx|excel|spreadsheets?|workbook|xlsx|csv|powerpoint|pptx|"
+                  r"slides?|resume|cv|cover letter|letter|merge (?:the |these |my )?pdfs?|this document|the document)\b"),
     ("research", r"\b(research|compare|find out|look up|investigate|sources|latest news|what is the best)\b"),
     ("computer", r"\b(open|launch|close|click|type|window|folder|file|desktop|screenshot|browser|website|organi[sz]e|move|rename|delete)\b"),
     ("assistant", r"\b(remind|reminder|todo|to-do|task list|schedule|briefing|agenda|deadline|notify me|let me know when|tell me when|watch|insights?|project progress|stalled|unfinished)\b"),
@@ -142,11 +159,16 @@ BUILD = re.compile(r"\b(?:make|build|write|create|code|develop|program) (?:me )?
                    r"(?:game|website|web ?site|web ?page|web app|html page|landing page|program|bot|calculator|"
                    r"python script|app in python|api|server|chrome extension)\b", re.I)
 
+MAKE_DOC = re.compile(r"\b(?:make|create|build|write|prepare|generate|convert|turn|save)\b.{0,50}?\b(?:excel|spreadsheet|"
+                      r"xlsx|word (?:document|file|doc)|docx|pdf|csv)\b", re.I)
+
 
 def route(text: str) -> str:
     """Pick a specialist when the request clearly belongs to one domain; else the orchestrator."""
     if BUILD.search(text):
         return "engineer"           # "build me a website": making software, not operating the desktop
+    if MAKE_DOC.search(text):
+        return "documents"          # "make an excel sheet of my expenses": producing a file
     scores = {name: len(re.findall(rx, text, re.I)) for name, rx in ROUTES}
     hits = sorted(((s, n) for n, s in scores.items() if s), reverse=True)
     if not hits:
