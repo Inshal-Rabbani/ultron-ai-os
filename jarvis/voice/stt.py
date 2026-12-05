@@ -40,7 +40,7 @@ def cuda_libs_present() -> bool:
 
 
 
-PROMPT = ("Hey JARVIS. Open YouTube. Open ChatGPT. Open Gmail, Google Chrome, Notepad, Spotify, WhatsApp, Instagram. "
+PROMPT = ("Hey Ultron. Ultron, open YouTube. Hey JARVIS. Open YouTube. Open ChatGPT. Open Gmail, Google Chrome, Notepad, Spotify, WhatsApp, Instagram. "
           "Search YouTube for Card Attack gameplay. YouTube kholo. Remind me in ten minutes.")
 
 class Transcriber:

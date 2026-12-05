@@ -18,7 +18,7 @@ import numpy as np
 from jarvis.core import events
 from jarvis.voice.stt import Transcriber
 from jarvis.voice.tts import create_tts, piper_voice_path
-from jarvis.voice.wake_phrase import is_dismissal, is_empty_command, split_wake
+from jarvis.voice.wake_phrase import is_dismissal, is_empty_command, split_wake, wake_at_start
 
 if TYPE_CHECKING:
     from jarvis.core.orchestrator import Orchestrator
@@ -104,6 +104,11 @@ class VoiceService:
         self._rec_start = self._last_voice = self._speech_started = 0.0
         self._noise = 0.01
         self._wake_frames = 0           # frames scored since the wake model was (re)started or reset
+        # Name spotting (2.14): the offline wake-word model only knows "Jarvis", so each short burst of speech is
+        # also transcribed locally and checked for "Ultron" at its start. Audio stays in memory.
+        self._spot: list | None = None
+        self._spot_start = 0.0
+        self._spotting = False
         self._last_speech = -1e9
         self._unsub = services.bus.subscribe(events.CHAT_MESSAGE, self._on_chat)
         self._unsub_stop = services.bus.subscribe(events.EMERGENCY_STOP, lambda e: self.interrupt() if e.data.get("active") else None)
@@ -316,8 +321,10 @@ class VoiceService:
             # After a reset the model gives junk scores up to ~0.1 on silence for ~1.3 s while its buffers refill.
             settled = self._wake_frames >= 20
             talking = now - self._last_speech < 1.2   # faint hits on room noise alone are junk
+            self._spot_step(f32, now)
             if score >= strong or (faint > 0 and score >= faint and settled and talking and not self._tts_busy()):
                 kind = "wake" if score >= strong else "maybe"
+                self._spot = None
                 self.wake.reset()
                 self._wake_frames = 0
                 self._followup_pending = False
@@ -344,6 +351,40 @@ class VoiceService:
                 self._finish_recording()
             elif (self._speech_started and now - self._last_voice > silence_s) or now - self._rec_start > max_s:
                 self._finish_recording()
+
+    def _spot_step(self, f32: "np.ndarray", now: float) -> None:
+        """Collect a burst of speech (from its first loud frame until 1 s of quiet, at most 8 s) and have it checked
+        for the name. Skipped while JARVIS speaks (its own voice) and while a check is still running."""
+        if not self.s.settings.get("voice.name_spotting", True) or self._tts_busy():
+            self._spot = None
+            return
+        if self._spot is None:
+            if self._last_speech == now:
+                self._spot, self._spot_start = list(self._preroll)[-6:], now
+            return
+        self._spot.append(f32)
+        if now - self._last_speech >= 1.0 or now - self._spot_start >= 8.0:
+            audio, dur = np.concatenate(self._spot), now - self._spot_start
+            self._spot = None
+            if 0.3 <= dur < 8.0 and not self._spotting:
+                self._spotting = True
+                self._spot_submit(audio)
+
+    def _spot_submit(self, audio: "np.ndarray") -> None:
+        threading.Thread(target=self._spot_check, args=(audio,), daemon=True).start()
+
+    def _spot_check(self, audio: "np.ndarray") -> str:
+        try:
+            text = self.stt.transcribe(audio)
+        except Exception:  # noqa: BLE001
+            log.exception("name spotting: transcription failed")
+            return "ignored"
+        finally:
+            self._spotting = False
+        if self.mode != "wake" or not wake_at_start(text):
+            return "ignored"                  # not addressed to us (or something else already started)
+        self.s.activity("voice", "wake", "Name heard: " + text[:60])
+        return self.handle_transcript(text, "maybe")
 
     def _finish_recording(self) -> None:
         audio = np.concatenate(self._buf) if self._buf else np.zeros(0, np.float32)

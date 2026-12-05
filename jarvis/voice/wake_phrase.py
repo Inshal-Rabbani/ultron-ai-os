@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import re
 
-_NAME = r"(?:ultron|altron|ultran|jarvis|jarviss|jervis|jarvus|javis|jarv[iy]s|j\.a\.r\.v\.i\.s\.?)(?:'s)?"
+_NAME = r"(?:ultron|ultrón|altron|ultran|ultraun|al-?tron|all tron|jarvis|jarviss|jervis|jarvus|javis|jarv[iy]s|j\.a\.r\.v\.i\.s\.?)(?:'s)?"
 _WAKE = re.compile(r"\b(?:(?:hey|hi|hello|ok|okay|yo|oi)[\s,.!]+)?" + _NAME + r"\b[\s,.!?:;-]*", re.I)
 
 # Things people say to end a voice conversation; JARVIS just goes back to waiting for its name.
 _DISMISS = re.compile(r"^(?:no|nope|nothing|stop|cancel|never ?mind|that'?s (?:all|it)|no,? thanks?(?: you)?|"
                       r"thanks?(?: you)?(?:,? (?:jarvis|sir))?|ok(?:ay)?,? thanks?|bas|kuch nahi|theek hai|shukriya|"
                       r"dhanyavaad)[\s.!]*$", re.I)
+
+
+def wake_at_start(text: str) -> bool:
+    """The name opens the sentence ("Ultron, open YouTube", "hey Ultron"), not just appears in it ("I watched the
+    Ultron movie"). Used for speech checked for the name without a wake-word model hit."""
+    m = _WAKE.search((text or "").strip())
+    return bool(m) and m.start() <= 3
 
 
 def split_wake(text: str) -> tuple[bool, str]:
