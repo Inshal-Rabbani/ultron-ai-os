@@ -126,6 +126,19 @@ def _cancel_shutdown(orch, m):
     return _tool_task("Cancel the shutdown", "power", {"action": "cancel"})
 
 
+@command(r"(?:what(?:'s| is) (?:using|eating|taking) (?:my |all (?:my |the )?)?(?:ram|memory|cpu)|"
+         r"(?:show |list )?(?:top |running )?(?:processes|apps using (?:ram|memory|cpu))|task manager)" + _PLEASE)
+def _processes(orch, m):
+    sort = "cpu" if "cpu" in m.group(0).lower() else "memory"
+    return _tool_task(f"Top processes by {sort}", "list_processes", {"sort": sort})
+
+
+@command(r"(?:is (?:the |my )?internet (?:working|on|down)|(?:check |show )?(?:my )?(?:internet|network|wi-?fi)"
+         r"(?: status| connection| speed)?|am i (?:online|connected))\??" + _PLEASE)
+def _network(orch, m):
+    return _tool_task("Network status", "network_status", {})
+
+
 @command(r"(?:minimi[sz]e (?:all|everything)(?: windows)?|show (?:the |me the )?desktop)" + _PLEASE)
 def _minimize_all(orch, m):
     return _tool_task("Minimise all windows", "window_state", {"action": "minimize_all"})

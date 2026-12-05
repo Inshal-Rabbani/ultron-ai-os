@@ -278,7 +278,7 @@ def run_agent(services: "Services", spec: AgentSpec, objective: str, handle: "Ta
     session = provider.session(system_prompt(services, spec, objective), tools, spec.complexity, history)
     services.activity(spec.name, "think", f"Working on: {objective[:200]}", handle.task.id)
 
-    max_iter = int(services.settings.get("llm.max_tool_iterations", 15))
+    max_iter = int(services.settings.get("llm.max_tool_iterations", 30))
     result = _call_llm(lambda: session.send(objective, image_png=image_png), handle, services, spec.name)
     failures: dict[str, int] = {}
     consecutive_failures = 0

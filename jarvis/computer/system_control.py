@@ -198,7 +198,130 @@ def window_state(title: str, action: str) -> tuple[bool, str]:
     return placement == want, f"{action.capitalize()}d '{w['title']}'."
 
 
+# ---- processes ------------------------------------------------------------------------------------------------------
+# Ending these crashes or logs out Windows, or kills JARVIS itself.
+PROTECTED_PROCESSES = {"system", "system idle process", "registry", "smss.exe", "csrss.exe", "wininit.exe",
+                       "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe", "fontdrvhost.exe",
+                       "dwm.exe", "memcompression", "msmpeng.exe", "securityhealthservice.exe", "sihost.exe",
+                       "ctfmon.exe", "audiodg.exe", "jarvis.exe", "python.exe", "pythonw.exe", "conhost.exe"}
+
+
+def top_processes(limit: int = 10, sort: str = "memory") -> list[dict]:
+    import psutil
+
+    procs = []
+    for p in psutil.process_iter(["pid", "name", "memory_info"]):
+        try:
+            procs.append({"pid": p.info["pid"], "name": p.info["name"] or "?",
+                          "mem_mb": round((p.info["memory_info"].rss if p.info["memory_info"] else 0) / 2**20),
+                          "cpu": p.cpu_percent(None)})
+        except (psutil.Error, OSError):
+            continue
+    if sort == "cpu":
+        time.sleep(0.5)                       # cpu_percent needs two samples
+        for d in procs:
+            try:
+                d["cpu"] = psutil.Process(d["pid"]).cpu_percent(None)
+            except (psutil.Error, OSError):
+                d["cpu"] = 0.0
+    merged: dict[str, dict] = {}
+    for d in procs:                           # Chrome and friends run many processes: group them by name
+        m = merged.setdefault(d["name"].lower(), {"name": d["name"], "count": 0, "mem_mb": 0, "cpu": 0.0})
+        m["count"] += 1
+        m["mem_mb"] += d["mem_mb"]
+        m["cpu"] += d["cpu"] or 0.0
+    key = "cpu" if sort == "cpu" else "mem_mb"
+    return sorted(merged.values(), key=lambda d: d[key], reverse=True)[:max(1, min(30, limit))]
+
+
+def end_processes(name: str) -> tuple[int, list[str]]:
+    """End every process with this name (the '.exe' is optional). Returns (ended, refused names)."""
+    import psutil
+
+    want = name.lower().strip()
+    want = want if want.endswith(".exe") else want + ".exe"
+    if want in PROTECTED_PROCESSES:
+        return 0, [want]
+    victims = [p for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == want]
+    for p in victims:
+        try:
+            p.terminate()
+        except (psutil.Error, OSError):
+            pass
+    gone, alive = psutil.wait_procs(victims, timeout=4)
+    for p in alive:
+        try:
+            p.kill()
+        except (psutil.Error, OSError):
+            pass
+    gone2, still = psutil.wait_procs(alive, timeout=2)
+    return len(gone) + len(gone2), [p.info["name"] for p in still]
+
+
+# ---- network --------------------------------------------------------------------------------------------------------
+def network_info() -> dict:
+    import socket
+
+    info: dict = {"wifi": None, "signal": None, "ip": None, "internet": False, "ping_ms": None}
+    try:
+        out = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True, text=True, timeout=8,
+                             creationflags=NO_WINDOW).stdout
+        for line in out.splitlines():
+            k, _, v = line.partition(":")
+            k, v = k.strip().lower(), v.strip()
+            if k == "ssid":
+                info["wifi"] = v
+            elif k == "signal":
+                info["signal"] = v
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        t0 = time.perf_counter()
+        with socket.create_connection(("1.1.1.1", 443), timeout=3) as s:
+            info["ping_ms"] = round((time.perf_counter() - t0) * 1000)
+            info["ip"] = s.getsockname()[0]
+        info["internet"] = True
+    except OSError:
+        pass
+    return info
+
+
 def register(reg: ToolRegistry) -> None:
+    @tool(reg, "list_processes", "List the programs using the most memory or CPU right now (grouped by name).",
+          {"sort": {"type": "string", "enum": ["memory", "cpu"]}, "limit": {"type": "integer"}}, [],
+          risk=Risk.READ, summary=lambda a: f"Top processes by {a.get('sort', 'memory')}")
+    def list_processes(ctx: ToolContext, sort: str = "memory", limit: int = 10) -> ToolResult:
+        rows = top_processes(limit, sort)
+        lines = []
+        for r in rows:
+            many = f" (x{r['count']})" if r["count"] > 1 else ""
+            lines.append(f"{r['name']}{many}: {r['mem_mb']:,} MB RAM, {r['cpu']:.0f}% CPU")
+        text = "\n".join(lines)
+        return ToolResult(True, text or "No processes found.", {"processes": rows})
+
+    @tool(reg, "end_process", "Force-close a program by its process name (e.g. 'chrome', 'notepad.exe') when it is "
+                              "frozen or using too much memory. Windows system processes are refused.",
+          {"name": {"type": "string"}}, ["name"], risk=Risk.DESTRUCTIVE,
+          summary=lambda a: f"End process {a.get('name')}")
+    def end_process(ctx: ToolContext, name: str) -> ToolResult:
+        ended, left = end_processes(name)
+        if not ended and left and left[0].lower() in PROTECTED_PROCESSES:
+            return ToolResult(False, f"Refused: {left[0]} is a Windows or JARVIS process; ending it would crash "
+                                     "the system or JARVIS.", recoverable=False)
+        if not ended and not left:
+            return ToolResult(False, f"No running process called '{name}'.", recoverable=True)
+        return ToolResult(not left, f"Ended {ended} process(es) named {name}." + (f" Still running: {len(left)}."
+                          if left else ""), {"ended": ended}, not left, "process list checked afterwards")
+
+    @tool(reg, "network_status", "Wi-Fi network and signal, local IP address, whether the internet works, and ping.",
+          {}, [], risk=Risk.READ, summary=lambda a: "Network status")
+    def network_status(ctx: ToolContext) -> ToolResult:
+        n = network_info()
+        parts = [f"Wi-Fi: {n['wifi']} ({n['signal']})" if n["wifi"] else "Wi-Fi: not connected (or wired)",
+                 f"IP: {n['ip'] or 'unknown'}",
+                 f"Internet: {'online' if n['internet'] else 'OFFLINE'}" + (f", {n['ping_ms']} ms" if n["ping_ms"] else "")]
+        return ToolResult(True, " · ".join(parts), n)
+
     @tool(reg, "volume", "Change or read the speaker volume: set a level 0-100, step up/down, mute, unmute or get it.",
           {"action": {"type": "string", "enum": ["set", "up", "down", "mute", "unmute", "get"]},
            "level": {"type": "integer", "description": "0-100 for set; step size for up/down (default 10)"}},
@@ -281,4 +404,5 @@ def register(reg: ToolRegistry) -> None:
         return ToolResult(ok, msg, verified=ok if not action.endswith("_all") else None)
 
 
-SYSTEM = ["volume", "media_control", "brightness", "power", "clipboard", "window_state"]
+SYSTEM = ["volume", "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
+          "end_process", "network_status"]

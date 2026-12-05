@@ -75,7 +75,7 @@ DEFAULTS: dict[str, Any] = {
         "ollama_host": "http://127.0.0.1:11434",
         # 7-8B q4 models fit the RTX 4060's 8 GB VRAM; must support tool calling.
         "ollama_model": "qwen2.5:7b-instruct",
-        "max_tool_iterations": 15,
+        "max_tool_iterations": 30,
         "request_timeout_s": 120,
         # V2.12: the first enabled provider with a key is preferred; the others are fallbacks. A provider billed as
         # "paid" (Anthropic, OpenAI) is never a fallback unless allow_paid_fallback is on.

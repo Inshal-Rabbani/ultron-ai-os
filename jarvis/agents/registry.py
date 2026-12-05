@@ -9,7 +9,8 @@ FILE_READ = ["list_directory", "search_files", "read_text_file"]
 FILE_WRITE = ["write_text_file", "create_folder", "move_path", "delete_path", "organize_folder", "write_document"]
 DESKTOP = ["open_application", "list_windows", "focus_window", "close_window", "take_screenshot", "get_active_window",
            "inspect_window", "click_control", "type_text", "press_keys", "mouse_click",
-           "volume", "media_control", "brightness", "power", "clipboard", "window_state"]
+           "volume", "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
+           "end_process", "network_status"]
 BROWSER = ["browser_open", "browser_read", "browser_click", "browser_fill", "browser_screenshot"]
 WEB = ["web_search", "fetch_url"]
 MEMORY = ["search_memory", "propose_memory", "propose_memory_update", "recent_learnings", "list_projects", "update_project", "project_history"]
@@ -35,7 +36,8 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
               FILE_READ + ["write_document", "open_application", "take_screenshot", "list_windows", "volume",
-                           "media_control", "brightness", "power", "clipboard", "window_state"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES,
+                           "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
+                           "end_process", "network_status"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES,
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
