@@ -797,7 +797,8 @@ class Orchestrator:
     def _run_with_failover(self, spec, text, handle, history, image_png):
         """Run an agent; if its AI provider fails mid-task, continue on the other provider."""
         router = self.services.router
-        provider = router.active_provider()
+        hard = router.complex_provider() if spec.complexity == "complex" and hasattr(router, "complex_provider") else None
+        provider = hard or router.active_provider()           # hard jobs may use the user's stronger model
         try:
             return run_agent(self.services, spec, text, handle, history, image_png=image_png, provider=provider)
         except LLMError as first:

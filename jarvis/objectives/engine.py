@@ -253,10 +253,14 @@ class ObjectiveEngine:
 
     def _provider(self):
         router = self.s.router
-        p = router.active_provider() if router else None
+        def pick():                       # objectives are hard jobs: the user's stronger model when set and usable
+            hard = router.complex_provider() if hasattr(router, "complex_provider") else None
+            return hard or router.active_provider()
+
+        p = pick() if router else None
         if p is None and router is not None:
             router.refresh()
-            p = router.active_provider()
+            p = pick()
         if p is None:
             raise RuntimeError("No AI model is available, so I can't plan or check the work. Add a key on the "
                                "Providers page or start Ollama.")

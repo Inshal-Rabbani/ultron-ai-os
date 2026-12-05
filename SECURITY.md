@@ -79,6 +79,14 @@ voice, UI, objectives) run without approval prompts. Still enforced:
 **Risk:** with obey mode on, a misunderstood command can delete, overwrite or send something without a chance to
 stop it first. Deletions go to the Recycle Bin where the tool supports it. Turn it off for anything delicate.
 
+## Paid model for hard jobs (2.14.5)
+
+At the user's request, hard jobs (multi-step tasks, objectives) may go to a paid model (`llm.complex_provider`).
+It is gated by a monthly budget the user set (US$10 for OpenAI): usage is recorded per call from the token counts
+the provider reports and priced from `usage.prices`; once the month's cost reaches the budget the provider is
+skipped and the free model takes over. Quick questions never use it. The cap is checked before each job, so the
+job in progress can overshoot it slightly; set a hard spending limit in the provider's billing page as well.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

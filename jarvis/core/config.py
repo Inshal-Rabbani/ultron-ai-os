@@ -81,6 +81,7 @@ DEFAULTS: dict[str, Any] = {
         # "paid" (Anthropic, OpenAI) is never a fallback unless allow_paid_fallback is on.
         "order": ["anthropic", "gemini", "openai", "groq", "ollama"],
         "allow_paid_fallback": False,
+        "complex_provider": "",    # 2.14: provider for hard jobs (e.g. "openai"); simple ones keep the normal order
         "gemini_model_complex": "gemini-3.5-flash",
         "gemini_model_simple": "gemini-3.5-flash",
         "gemini_model_fallback": "gemini-3.5-flash-lite",

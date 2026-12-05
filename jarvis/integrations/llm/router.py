@@ -120,7 +120,20 @@ class ModelRouter:
             out.append(name)
         return out
 
-    def active_provider(self) -> LLMProvider | None:
+    def complex_provider(self) -> LLMProvider | None:
+        """The user's choice for hard jobs (llm.complex_provider, e.g. OpenAI), when it is turned on, has its key and
+        is under its limits (a monthly budget that is used up makes it unusable until next month)."""
+        name = self.settings.get("llm.complex_provider", "") or ""
+        if name not in self.providers or not self._configured(name):
+            return None
+        st = self._status or {n: p.available() for n, p in self.providers.items()}
+        return self.providers[name] if self._usable(name, st) else None
+
+    def active_provider(self, complexity: str = "simple") -> LLMProvider | None:
+        if complexity == "complex":
+            p = self.complex_provider()
+            if p is not None:
+                return p
         c = self.candidates()
         return self.providers[c[0]] if c else None
 
@@ -138,7 +151,13 @@ class ModelRouter:
         return [n for n in self.order() if n != pref and self._paid(n) and self._usable(n, st)]
 
     def describe(self) -> str:
-        p = self.active_provider()
+        base = self._describe(self.active_provider())
+        hard = self.complex_provider()
+        if hard is not None and hard is not self.active_provider():
+            return f"{base} · hard jobs: {self._describe(hard)}"
+        return base
+
+    def _describe(self, p) -> str:
         if not p:
             return "offline (no AI provider)"
         if isinstance(p, AnthropicProvider):
