@@ -4,7 +4,7 @@ PySide6==6.12.1
 python-dotenv==1.2.4
 psutil==7.2.2
 nvidia-ml-py==13.615.71
-numpy==2.4.6
+numpy==2.5.5
 pillow==13.0.0
 # AI providers (Ollama is reached over HTTP, no package needed)
 anthropic==2.16.0
