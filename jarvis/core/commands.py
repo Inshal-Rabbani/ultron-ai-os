@@ -179,6 +179,38 @@ def _read_screen(orch, m):
     return _tool_task("Reading the text on screen", "read_screen_text", {}, agent="computer")
 
 
+@command(r"(?:(?:check|read|show) )?(?:my )?(?:e-?mails?|inbox|mails?)(?: check karo| dekho| batao)?|"
+         r"(?:check|read|show) (?:my )?gmail|"
+         r"(?:do i have|any|are there) (?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)\??|"
+         r"(?:check|read) (?:my )?(?:new |unread )(?:e-?mails?|mails?)|unread (?:e-?mails?|mails?)|"
+         r"(?:mail|email) (?:check karo|dekho)" + _PLEASE)
+def _check_email(orch, m):
+    return _tool_task("Checking your email", "list_emails", {"query": "is:unread in:inbox", "max_results": 10},
+                      agent="assistant")
+
+
+@command(r"(?:what(?:'s| is) (?:on )?my (?:calendar|schedule|agenda)|my (?:calendar|schedule|agenda)|"
+         r"what (?:meetings|events|appointments) do i have|(?:show|check|open) my (?:calendar|schedule|agenda)|"
+         r"(?:aaj|kal) ka schedule|do i have (?:any )?(?:meetings|events|appointments))"
+         r"(?: for)?(?:\s+(?P<when>today|tomorrow|this week|aaj|kal))?\??" + _PLEASE)
+def _calendar(orch, m):
+    said = m.group(0).lower()
+    when = (m.group("when") or ("tomorrow" if said.startswith("kal") else "")).lower()
+    if when in ("tomorrow", "kal"):
+        args = {"start": "tomorrow", "days": 1}
+    elif when == "this week":
+        args = {"start": "today", "days": 7}
+    else:
+        args = {}
+    return _tool_task("Checking your calendar", "list_events", args, agent="assistant")
+
+
+@command(r"(?:connect|link|set ?up|reconnect) (?:my )?(?:google|gmail|google calendar|email and calendar|"
+         r"gmail and calendar|calendar)(?: account)?" + _PLEASE)
+def _connect_google(orch, m):
+    return _tool_task("Connecting Gmail and Calendar", "connect_google", {}, agent="assistant")
+
+
 @command(r"my (?:city|location|home town|hometown) is (?P<city>[a-z][a-z .'-]{1,40}?)" + _PLEASE)
 def _my_city(orch, m):
     city = m.group("city").strip().title()
@@ -401,7 +433,7 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, reading the screen ('read my screen', 'what's on my screen', 'explain this error'), system status, an overview of everything ('overview'), 'test providers' and "
+        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, reading the screen ('read my screen', 'what's on my screen', 'explain this error'), Gmail and Google Calendar once connected ('connect google', 'check my email', 'what's on my calendar tomorrow'; sending always asks you), system status, an overview of everything ('overview'), 'test providers' and "
         "'provider status' (AI, search and voice services, usage), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "

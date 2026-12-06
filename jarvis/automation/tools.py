@@ -40,6 +40,29 @@ def parse_when(when: str, now: float | None = None) -> float:
     return dt.datetime.fromisoformat(when.strip()).timestamp()
 
 
+def google_briefing() -> list[str]:
+    """Today's calendar and the unread count, when Gmail/Calendar are connected (2.18). Never fails the briefing."""
+    try:
+        from jarvis.integrations import google
+        from jarvis.integrations.mail_calendar import event_line
+
+        if not google.connected():
+            return []
+        now = dt.datetime.now().astimezone()
+        end = now.replace(hour=23, minute=59, second=0, microsecond=0)
+        ev = google.api("GET", f"{google.CALENDAR}/calendars/primary/events",
+                        {"timeMin": now.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true",
+                         "orderBy": "startTime", "maxResults": 10})
+        items = [e for e in ev.get("items") or [] if e.get("status") != "cancelled"]
+        unread = google.api("GET", f"{google.GMAIL}/labels/INBOX").get("messagesUnread", 0)
+        out = [("Calendar today: " + "; ".join(event_line(e).split(" [id")[0] for e in items)) if items
+               else "Calendar: nothing else today."]
+        out.append(f"Unread emails in your inbox: {unread}.")
+        return out
+    except Exception as e:  # noqa: BLE001
+        return [f"(Gmail/Calendar unavailable: {str(e)[:100]})"]
+
+
 def briefing_text(services) -> str:
     now = dt.datetime.now()
     st = system_info.snapshot()
@@ -61,6 +84,7 @@ def briefing_text(services) -> str:
     projects = [p for p in services.store.list_projects() if p["status"] == "active"]
     if projects:
         lines.append("Active projects: " + ", ".join(p["name"] for p in projects[:6]) + ".")
+    lines += google_briefing()
     pending = services.store.list_memories(approved=False)
     if pending:
         lines.append(f"{len(pending)} memory suggestion(s) await your review.")

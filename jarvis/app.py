@@ -16,6 +16,7 @@ from jarvis.computer import screen as screen_tools
 from jarvis.computer import coding as coding_tools
 from jarvis.computer import documents as document_tools
 from jarvis.computer import vision as vision_tools
+from jarvis.integrations import mail_calendar as google_tools
 from jarvis.computer import shell as shell_tools
 from jarvis.computer import apps_weather as apps_tools
 from jarvis.computer import system_control as system_tools
@@ -51,6 +52,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     coding_tools.register(reg)
     document_tools.register(reg, settings)
     vision_tools.register(reg)
+    google_tools.register(reg)
     web_tools.register(reg)
     browser_tools.register(reg)
     memory_tools.register(reg)

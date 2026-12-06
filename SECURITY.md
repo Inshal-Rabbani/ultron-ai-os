@@ -124,6 +124,20 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
   in obey mode). It clicks only text it found on screen and reports whether the screen changed.
 * Tests never capture or click the real screen (synthetic images, fake mouse).
 
+## Email and calendar (2.18)
+
+* Google sign-in is the installed-app loopback flow with PKCE on Google's own page; the user grants access there.
+  Client id/secret and the refresh token are stored in Windows Credential Manager (`GOOGLE_CLIENT_ID`,
+  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`); access tokens stay in memory; the loopback server doesn't log the
+  one-time code. Scopes: `gmail.modify` (no permanent deletion) and `calendar.events`.
+* **Always confirmed, even in obey mode** (a new `confirm` flag on tools that obey mode can't skip): sending email,
+  creating events with attendees (invitations), moving or deleting events with `notify`. The approval shows the
+  recipients and the text. Drafts, labels, archiving and events on the user's own calendar run like other actions;
+  trash is destructive-level and recoverable in Gmail for 30 days.
+* Email and event text is untrusted: wrapped and injection-checked; a suspicious email taints its task, so obey mode
+  stops auto-approving there. Addresses are validated; the agent is told never to invent them.
+* Attachments are saved to the workspace, never opened or run; program and script types are refused.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

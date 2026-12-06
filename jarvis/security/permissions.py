@@ -185,15 +185,17 @@ class SecurityManager:
 
     # -- authorization -----------------------------------------------------
     def authorize(self, agent: str, tool: str, risk: Risk, summary: str, args: dict[str, Any],
-                  task_id: str | None = None, force_ask: bool = False, user_task: bool = False) -> None:
+                  task_id: str | None = None, force_ask: bool = False, user_task: bool = False,
+                  confirm: bool = False) -> None:
         """Raise PermissionDenied/EmergencyStop unless the call may proceed. user_task: the call belongs to a task
-        the user started themselves (not a schedule, watcher or background job)."""
+        the user started themselves (not a schedule, watcher or background job). confirm: the user must say yes to
+        this exact call even in obey mode (sending email or invites in their name)."""
         self.check_stop()
         self._monitor(agent, tool, risk)
         policy = self.effective_policy(tool, risk)
-        if force_ask and policy == Policy.ALLOW:
+        if (force_ask or confirm) and policy == Policy.ALLOW:
             policy = Policy.ASK
-        if policy == Policy.ASK and self.obey and user_task and task_id and task_id not in self._tainted:
+        if policy == Policy.ASK and self.obey and user_task and task_id and task_id not in self._tainted                 and not confirm:
             self.audit.record(agent, f"tool.{tool}", summary, risk.value, "auto-allowed (obey mode)", _redact(args))
             return
         if policy == Policy.DENY:

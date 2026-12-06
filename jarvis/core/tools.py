@@ -61,6 +61,7 @@ class Tool:
     risk: Risk | Callable[[dict], Risk] = Risk.READ
     summary: Callable[[dict], str] | None = None
     force_ask: Callable[[dict], bool] | None = None
+    confirm: Callable[[dict], bool] | None = None    # always ask the user, even in obey mode (2.18: sending mail)
 
     def risk_for(self, args: dict) -> Risk:
         return self.risk(args) if callable(self.risk) else self.risk
@@ -110,10 +111,12 @@ class ToolRegistry:
 
 def tool(registry: ToolRegistry, name: str, description: str, parameters: dict | None = None,
          required: list[str] | None = None, risk: Risk | Callable[[dict], Risk] = Risk.READ,
-         summary: Callable[[dict], str] | None = None, force_ask: Callable[[dict], bool] | None = None):
+         summary: Callable[[dict], str] | None = None, force_ask: Callable[[dict], bool] | None = None,
+         confirm: Callable[[dict], bool] | None = None):
     """Decorator: @tool(reg, "name", "desc", {"path": {"type": "string"}}, ["path"], Risk.WRITE)."""
     def deco(fn: Callable[..., ToolResult]) -> Callable[..., ToolResult]:
-        registry.register(Tool(name, description, fn, parameters or {}, required or [], risk, summary, force_ask))
+        registry.register(Tool(name, description, fn, parameters or {}, required or [], risk, summary, force_ask,
+                               confirm))
         return fn
     return deco
 
@@ -163,10 +166,11 @@ def execute_tool(services: "Services", name: str, args: dict[str, Any], agent: s
     ctx = ToolContext(services, agent, task_id)
     try:
         force = bool(t.force_ask and t.force_ask(accepted))
+        confirm = bool(t.confirm and t.confirm(accepted))
         task = services.tasks.tasks.get(task_id) if task_id and getattr(services, "tasks", None) else None
         user_task = task is not None and task.source in USER_SOURCES
         services.security.authorize(agent, name, risk, summary, accepted, task_id, force_ask=force,
-                                    user_task=user_task)
+                                    user_task=user_task, confirm=confirm)
     except PermissionDenied as e:
         services.activity(agent, "denied", str(e), task_id)
         return ToolResult(False, f"Permission denied: {e}. Do not retry this action; tell the user.")
