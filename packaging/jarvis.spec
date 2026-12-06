@@ -30,7 +30,8 @@ hiddenimports = (
     + collect_submodules("jarvis.integrations") + collect_submodules("jarvis.objectives") + collect_submodules("jarvis.voice") + collect_submodules("openpyxl") + collect_submodules("markdown_it") + collect_submodules("winrt")
     + ["win32cred", "win32timezone", "pywintypes",   # Credential Manager (CredRead's timestamps need win32timezone)
        "win32job", "win32api", "win32con", "win32gui", "win32process", "pynvml", "send2trash",
-       "comtypes.stream", "comtypes.client", "sounddevice", "PySide6.QtSvg", "PySide6.QtCharts"]
+       "comtypes.stream", "comtypes.client", "sounddevice", "PySide6.QtSvg", "PySide6.QtCharts",
+       "zoneinfo", "tzdata", "qrcode", "qrcode.image.pil", "PIL.ImageOps", "colorama"]   # 2.20 utilities
 )
 
 excludes = ["tkinter", "matplotlib", "IPython", "pytest", "pytest_qt", "pytest_cov", "pip_audit", "PyInstaller",

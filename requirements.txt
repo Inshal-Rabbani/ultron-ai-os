@@ -46,3 +46,5 @@ piper-tts==1.8.0
 # Tests
 pytest==9.2.0
 pytest-qt==4.5.0
+qrcode==8.2
+tzdata==2026.6

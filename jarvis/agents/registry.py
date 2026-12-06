@@ -34,6 +34,10 @@ VISION = ["look_at_screen", "read_screen_text", "find_on_screen", "click_text", 
 DOCS = ["read_document", "search_documents", "create_document", "create_spreadsheet", "edit_spreadsheet",
         "edit_word_document", "pdf_tools"]
 OBJECTIVES = ["list_objectives", "objective_status"]   # read-only: only the user starts or controls an objective
+UTIL = ["calculate", "convert_units", "convert_currency", "world_time", "date_calc"]          # 2.20
+KNOW = ["define_word", "wikipedia", "news_headlines"]
+FILE_UTIL = ["image_tools", "make_qr_code", "zip_files", "list_archive", "extract_archive", "disk_usage",
+             "find_duplicates", "file_checksum", "startup_apps"]
 
 AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("orchestrator", "central orchestrator",
@@ -44,7 +48,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               FILE_READ + DOCS + VISION[:3] + GOOGLE + ["wait_for_screen_text", "write_document", "open_application", "take_screenshot", "list_windows", "volume",
                            "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
                            "end_process", "network_status", "find_app", "install_app", "update_apps",
-                           "uninstall_app", "weather"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES,
+                           "uninstall_app", "weather"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES + UTIL + KNOW + FILE_UTIL,
               can_delegate=True),
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
@@ -53,7 +57,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "screen: look_at_screen answers questions about it in one step, read_screen_text gives the exact text "
               "(offline OCR). When click_control can't find a control, click_text clicks visible text by its words; "
               "wait_for_screen_text waits for a message to appear. Use mouse_click only as the very last resort. For file organisation, preview with dry_run before applying.",
-              DESKTOP + VISION + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR + DOCS),
+              DESKTOP + VISION + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR + DOCS + FILE_UTIL),
     AgentSpec("documents", "documents agent",
               "read, summarise, search, create and edit PDFs, Word documents, Excel spreadsheets, PowerPoint text "
               "and CSV files: reports, letters, CVs, invoices, tables, charts, merging or splitting PDFs",
@@ -66,7 +70,8 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "for changes. Change Word files with edit_word_document. PDFs: pdf_tools to merge, extract or rotate. "
               "Save where the user asked (e.g. ~/Desktop or ~/Documents), otherwise the workspace, tell them the "
               "path, and offer to open it (open_application with the file path).",
-              DOCS + FILE_READ + ["open_application", "write_document", "move_path", "create_folder"] + WEB[:1]),
+              DOCS + FILE_READ + ["open_application", "write_document", "move_path", "create_folder"] + WEB[:1]
+              + ["calculate", "convert_currency", "image_tools", "zip_files", "extract_archive", "list_archive"]),
     AgentSpec("research", "research agent",
               "internet research, comparing sources, reading documents, structured reports",
               "You research topics on the internet. For a quick fact, search and open one or two sources and cite "
@@ -74,7 +79,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "research_report: it reads the sources, checks every quote and citation, flags outdated material and "
               "saves the report. Check list_reports first; an existing report may already answer the question.",
               WEB + BROWSER[:2] + FILE_READ + ["write_document", "search_memory"] + SKILLS[:2] + ["learn_topic"]
-              + RESEARCH),
+              + RESEARCH + KNOW + ["calculate", "convert_units", "convert_currency"]),
     AgentSpec("engineer", "software engineering agent",
               "write, run, test and debug code (Python, JavaScript/Node, web pages and more) in the sandbox or in "
               "the user's own project folders",
@@ -90,7 +95,8 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "you ran and the result. If an edit went wrong, undo_code_edit restores the file. Keep code complete: "
               "no placeholders or TODO stubs passed off as done. Only use run_command when the other tools can't do "
               "the job. Publishing (git push, npm publish) is the user's to do.",
-              CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3] + SELFIMPROVE),
+              CODE + FILE_READ + ["write_text_file", "write_document"] + WEB + SKILLS + RESEARCH[1:3] + SELFIMPROVE
+              + ["calculate", "file_checksum", "zip_files", "list_archive", "extract_archive", "image_tools"]),
     AgentSpec("business", "business agent",
               "business opportunities, sales and revenue reports, inventory, e-commerce, marketing, customer support",
               "You are a pragmatic business analyst. Figures come ONLY from business_summary, list_transactions and "
@@ -103,7 +109,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "with plan_experiment. Customer replies are drafts (draft_support_reply). You cannot and must not "
               "publish, post, message customers, buy, or spend money: tell the user what to do instead.",
               BUSINESS + WEB + ["read_document", "create_spreadsheet", "create_document", "write_document", "search_memory", "list_projects", "update_project", "project_history"]
-              + FILE_READ + SKILLS[:3] + RESEARCH[1:]),
+              + FILE_READ + SKILLS[:3] + RESEARCH[1:] + ["calculate", "convert_currency", "news_headlines"]),
     AgentSpec("trading", "trading research agent",
               "markets, technical indicators, strategy backtests, overfitting checks, paper trading, price alerts",
               "You are a careful quantitative researcher in a SIMULATION lab. Use market_analysis for current data, "
@@ -115,13 +121,15 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "until the user starts them. There is no live trading: if asked to trade real money, say it is not "
               "available and that the user's own broker is the place for that. For fundamentals or news use "
               "research_report and cite sources.",
-              TRADING + WEB + ["write_document", "search_memory"] + RESEARCH + SKILLS[:3]),
+              TRADING + WEB + ["write_document", "search_memory"] + RESEARCH + SKILLS[:3] + ["calculate", "convert_currency",
+                                                                                   "news_headlines"]),
     AgentSpec("content", "content creation agent",
               "YouTube/video topics, scripts, titles, descriptions, thumbnails ideas, publishing packages",
               "You are a YouTube content strategist and scriptwriter. Research topics and trends, write scripts with "
               "hooks and timestamps, propose several titles, SEO descriptions, tags and thumbnail concepts, and an "
               "editing checklist. Save packages with write_document (folder 'content'). Never publish anything.",
-              WEB + ["write_document", "search_memory", "update_project", "project_history", "add_todo"] + FILE_READ),
+              WEB + ["write_document", "search_memory", "update_project", "project_history", "add_todo"] + FILE_READ + KNOW
+              + ["image_tools", "make_qr_code"]),
     AgentSpec("assistant", "personal assistant agent",
               "to-dos, reminders, schedules, daily briefings, project progress tracking, the user's Gmail and "
               "Google Calendar",
@@ -135,7 +143,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "setup (connect_google). Confirm times explicitly. "
               "For 'what needs my attention' use list_insights, for project progress use project_progress, and "
               "quote what they return; only the user can accept, dismiss or snooze an insight.",
-              PERSONAL + GOOGLE + MEMORY + MONITOR + SKILLS + PROACTIVE + OBJECTIVES + ["read_document"],
+              PERSONAL + GOOGLE + MEMORY + MONITOR + SKILLS + PROACTIVE + OBJECTIVES + ["read_document"] + UTIL,
               complexity="simple"),
     AgentSpec("memory", "memory agent",
               "remember preferences, recall project history and stored knowledge",
@@ -199,7 +207,7 @@ def route(text: str) -> str:
 # conversation) is about; anything else is one delegate_to_agent away, and specialists keep their full sets.
 CORE = ["web_search", "fetch_url", "open_application", "take_screenshot", "look_at_screen", "read_screen_text",
         "search_memory", "propose_memory", "add_todo", "list_todos", "set_reminder", "system_status", "weather",
-        "volume", "media_control", "daily_briefing", "list_windows", "write_document"]
+        "volume", "media_control", "daily_briefing", "list_windows", "write_document", "calculate"]
 TOOL_GROUPS: list[tuple[str, list[str]]] = [
     (r"e-?mail|gmail|inbox|\bmails?\b|unread|reply|calendar|meeting|appointment|event|invite|schedule|agenda|"
      r"google", GOOGLE),
@@ -226,6 +234,9 @@ TOOL_GROUPS: list[tuple[str, list[str]]] = [
                                                                                      "halt_trading"]),
     (r"insight|attention|progress|stalled|recommend", PROACTIVE),
     (r"objective|goal|mission|long task|big task", OBJECTIVES),
+    (r"\d\s*[-+*/x^%]\s*\d|calculat|percent|sqrt|square root|convert|how many|how much|exchange rate|currenc|dollar|rupee|euro|pound|\busd\b|\binr\b|time in|time zone|timezone|what time|time is it|days? (?:until|till|between|left|from)|how old|\bage\b|weekday|what day|which day|date|birthday|deadline|kitne", UTIL),
+    (r"defin|meaning|matlab|synonym|wiki|who (?:is|was)|what (?:is|was|are|were) (?:a |an |the )|tell me about|history of|\bnews\b|headline|khabar", KNOW),
+    (r"image|photo|picture|\bpng\b|jpe?g|webp|resize|crop|rotate|compress|\bqr\b|\bzip\b|unzip|extract|archive|space|storage|big files|large files|duplicate|checksum|\bhash\b|sha-?256|md5|startup|boot|slow (?:pc|laptop|computer)|disk|drive", FILE_UTIL),
 ]
 
 

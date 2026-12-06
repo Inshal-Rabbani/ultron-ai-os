@@ -21,6 +21,7 @@ from jarvis.computer import shell as shell_tools
 from jarvis.computer import apps_weather as apps_tools
 from jarvis.computer import system_control as system_tools
 from jarvis.computer import windows as window_tools
+from jarvis.computer import utilities as utility_tools
 from jarvis.core import events, overview
 from jarvis.core.config import DATA_DIR, Settings, ensure_dirs, load_secrets
 from jarvis.core.events import EventBus
@@ -52,6 +53,7 @@ def build_tools(settings: Settings) -> ToolRegistry:
     coding_tools.register(reg)
     document_tools.register(reg, settings)
     vision_tools.register(reg)
+    utility_tools.register(reg, settings)
     google_tools.register(reg)
     web_tools.register(reg)
     browser_tools.register(reg)

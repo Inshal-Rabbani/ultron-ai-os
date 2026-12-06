@@ -143,6 +143,13 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
 * Narrowing the main agent's tool list only removes tools from a request; it never adds any or changes a tool's risk level or approval. Specialists keep their own fixed sets.
 * The strong backup is a free provider (Groq). Paid providers are still never used as a fallback unless `allow_paid_fallback` is on. Background jobs use the light model only on Gemini (free); they are never moved to a paid provider.
 
+## Everyday tools (2.20)
+
+* The calculator parses the expression into a syntax tree and evaluates only numbers, arithmetic operators, a fixed list of maths functions and constants; names, attributes, calls to anything else and huge powers or factorials are refused. Nothing is passed to `eval`.
+* Web lookups (exchange rates, time-zone geocoding, dictionary, Wikipedia, Google News RSS) send only the query, need no key or account, and their text is wrapped and injection-checked as untrusted content. The RSS parser doesn't resolve entities or fetch anything from the network.
+* Image, QR, zip and extract tools only create new files (a fresh name if one exists) and refuse protected, credential and JARVIS-internal locations; writing outside the workspace asks like other file tools. Extraction requires a new or empty folder and refuses absolute paths, `..` escapes, more than 20,000 entries, more than 4 GB unpacked and suspicious compression ratios. Nothing extracted is opened or run.
+* Disk usage, duplicates, checksums and startup apps are read-only; removing duplicates goes through `delete_path` (Recycle Bin, asks), and startup apps are changed by the user in Task Manager.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

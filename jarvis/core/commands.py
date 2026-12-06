@@ -211,6 +211,85 @@ def _connect_google(orch, m):
     return _tool_task("Connecting Gmail and Calendar", "connect_google", {}, agent="assistant")
 
 
+# ---- 2.20 utilities: maths and unit conversion answer instantly (offline); the rest are quick tool tasks -------------
+_NUM_EXPR = r"[\d(][\d\s.,+\-*/x×÷^%()]*(?:\s*(?:of|plus|minus|times|multiplied by|divided by|mod)\s*[\d(][\d\s.,+\-*/x×÷^%()]*)*"
+
+
+@command(r"(?:what(?:'s| is)\s+|calculate\s+|calc\s+|compute\s+|solve\s+)?(?P<e>(?:square root of\s+)?" + _NUM_EXPR
+         + r"|(?:sqrt|factorial|log|sin|cos|tan)\s*\(.{1,60}\))\s*(?:=|kitna hai|kitna hota hai)?")
+def _calc(orch, m):
+    from jarvis.computer.utilities import calculate, fmt_number
+
+    e = m.group("e").strip()
+    if not re.search(r"[+\-*/x×÷^%]|of|plus|minus|times|divided|mod|sqrt|square root|factorial|log|sin|cos|tan", e) \
+            or re.fullmatch(r"[\d\s.,]+", e) or re.fullmatch(r"\d{1,4}[/-]\d{1,2}[/-]\d{1,4}", e):
+        return None                                     # a bare number isn't a sum: let the AI handle it
+    try:
+        v = calculate(e)
+    except Exception:  # noqa: BLE001 - anything odd goes to the AI
+        return None
+    return CommandResult(reply=f"{e} = {fmt_number(v)}")
+
+
+_CUR_WORDS = (r"usd|inr|eur|gbp|jpy|aed|cny|sar|cad|aud|sgd|chf|bdt|pkr|npr|lkr|rub|krw|hkd|thb|myr|idr|zar|"
+              r"dollars?|rupees?|rs|euros?|pounds?|yen|dirhams?|yuan|riyals?|[$₹€£¥]")
+
+
+@command(r"(?:convert\s+|what(?:'s| is)\s+)?(?P<v>[\d.,]+)\s*(?P<a>" + _CUR_WORDS + r")\s+(?:to|in|into|=)\s+(?P<b>"
+         + _CUR_WORDS + r")" + _PLEASE)
+def _currency(orch, m):
+    from jarvis.computer.utilities import currency_code
+
+    try:
+        args = {"amount": float(m.group("v").replace(",", "")), "from_currency": currency_code(m.group("a")),
+                "to_currency": currency_code(m.group("b"))}
+    except ValueError:
+        return None
+    return _tool_task(f"Convert {m.group('v')} {args['from_currency']} to {args['to_currency']}", "convert_currency",
+                      args, agent="assistant")
+
+
+@command(r"(?:convert\s+|what(?:'s| is)\s+|how many\s+(?P<b2>[a-z°/ ]{1,20}?)\s+(?:is|are|in)\s+)?(?P<v>-?[\d.,]+)\s*"
+         r"(?P<a>[a-z°²³/ ]{1,22}?)\s*(?:(?:to|in|into|=)\s+(?P<b>[a-z°²³/ ]{1,22}?))?" + _PLEASE)
+def _units(orch, m):
+    from jarvis.computer.utilities import convert_units, fmt_number
+
+    b = m.group("b") or m.group("b2")
+    if not b:
+        return None
+    try:
+        v = float(m.group("v").replace(",", ""))
+        out = convert_units(v, m.group("a"), b)
+    except ValueError:
+        return None
+    return CommandResult(reply=f"{fmt_number(v)} {m.group('a').strip()} = {fmt_number(round(out, 6))} {b.strip()}")
+
+
+@command(r"(?:what(?:'s| is) the )?(?:current )?time (?:in|at) (?P<p>[a-z][a-z .'/_-]{1,40}?)(?: (?:right )?now)?"
+         + _PLEASE + r"|what time is it (?:in|at) (?P<p3>[a-z][a-z .'/_-]{1,40}?)(?: (?:right )?now)?" + _PLEASE
+         + r"|(?P<p2>[a-z][a-z .'-]{1,30}?) (?:mein|me) (?:kitne baje hai|time kya hai|kya time hai)")
+def _world_time(orch, m):
+    place = (m.group("p") or m.group("p2") or m.group("p3")).strip()
+    return _tool_task(f"Time in {place}", "world_time", {"place": place}, agent="assistant")
+
+
+@command(r"(?:define|definition of|meaning of|what(?:'s| is| does) the meaning of|what does (?P<w2>[a-z'-]{2,30}) mean"
+         r"|(?P<w3>[a-z'-]{2,30}) (?:ka|ki) (?:matlab|meaning)(?: kya hai)?)\s*(?P<w>[a-z'-]{2,30})?" + _PLEASE)
+def _define(orch, m):
+    word = m.group("w") or m.group("w2") or m.group("w3")
+    if not word:
+        return None
+    return _tool_task(f"Define {word}", "define_word", {"word": word}, agent="research")
+
+
+@command(r"(?:(?:what(?:'s| is) the |give me the |tell me the |show me the |read me the |any )?(?:latest |today's |top )?"
+         r"(?:news|headlines)(?: today| now| please)?(?: (?:about|on|for) (?P<t>.{2,60}?))?|(?:latest|aaj ki) (?:news|khabar))"
+         + _PLEASE)
+def _news(orch, m):
+    topic = (m.group("t") or "").strip()
+    return _tool_task(f"News {topic}".strip(), "news_headlines", {"topic": topic} if topic else {}, agent="research")
+
+
 @command(r"my (?:city|location|home town|hometown) is (?P<city>[a-z][a-z .'-]{1,40}?)" + _PLEASE)
 def _my_city(orch, m):
     city = m.group("city").strip().title()
@@ -433,7 +512,7 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, reading the screen ('read my screen', 'what's on my screen', 'explain this error'), Gmail and Google Calendar once connected ('connect google', 'check my email', 'what's on my calendar tomorrow'; sending always asks you), system status, an overview of everything ('overview'), 'test providers' and "
+        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, reading the screen ('read my screen', 'what's on my screen', 'explain this error'), Gmail and Google Calendar once connected ('connect google', 'check my email', 'what's on my calendar tomorrow'; sending always asks you), instant maths and conversions ('15% of 480', '5 km to miles', '100 usd to inr'), 'time in Tokyo', 'define serendipity', 'news about cricket', system status, an overview of everything ('overview'), 'test providers' and "
         "'provider status' (AI, search and voice services, usage), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "

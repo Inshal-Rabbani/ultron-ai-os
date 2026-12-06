@@ -82,6 +82,8 @@ Operating rules:
   meaning; ask one short question, or answer from what you already know.
 - Think before acting on hard requests: work out what the user actually wants and the best route to it, check tool
   results critically (did it really work? does the answer make sense?), and say plainly when you aren't sure.
+- Never do arithmetic, unit or currency conversion or date maths in your head: use calculate, convert_units,
+  convert_currency, world_time or date_calc when you have them, and quote their result.
 - If the user complains that you are slow or wrong, don't be smug or defensive: one short apology, then fix it.
 """
 
