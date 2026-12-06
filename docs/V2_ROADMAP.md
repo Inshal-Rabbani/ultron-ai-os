@@ -21,7 +21,7 @@ Each milestone ships as working code with tests; nothing is listed as done until
 * Universal learning from sources (YouTube, PDFs, docs, example projects), with staged mastery.
 * A real **skill library**: versioned, tested, executable skills with confidence, permissions and rollback.
 * Research reports with source tracking and staleness checks.
-* Self-improvement workflow (needs a git repository; `D:\Jarvis` is not one yet).
+* Self-improvement workflow (needs a git repository; the source folder was not one yet).
 * Business intelligence, trading research/paper simulation, structured memory domains, proactive briefings,
   OS credential storage (keyring).
 
@@ -187,8 +187,8 @@ moves the file to the Recycle Bin and is audit-logged. Agent tools: `research_re
 
 ## 9. How V2.7 works (self-improvement)
 
-* **Repository:** D:\Jarvis is a local git repository (initialised 2026-12-04, baseline tag `jarvis-baseline-v2.6`,
-  local identity "JARVIS", nothing pushed anywhere). The packaged app finds it through `source_dir.txt`, which the
+* **Repository:** the source folder is a git repository (initialised 2026-12-04, baseline tag
+  `jarvis-baseline-v2.6`). The packaged app finds it through `source_dir.txt`, which the
   build writes; the setting `selfimprove.repo` overrides this.
 * **Health check** (`health.py`, read-only): log errors grouped by exception and location. A call-signature error
   is traced to the function it names, not the caller. Also: recurring failed steps and task crashes, per-agent and

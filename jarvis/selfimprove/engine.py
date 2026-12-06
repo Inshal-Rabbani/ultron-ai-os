@@ -159,7 +159,7 @@ class ImprovementEngine:
             path = find_repo(self.s.settings.get("selfimprove.repo", "") or "")
             if path is None:
                 raise RepoError("no JARVIS source repository found (set selfimprove.repo in Settings to the source "
-                                "folder, e.g. D:\\Jarvis)")
+                                "folder, e.g. C:\\Projects\\ultron-ai-os)")
             self._repo = Repo(path)
         return self._repo
 

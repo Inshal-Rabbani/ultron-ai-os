@@ -217,3 +217,7 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
 * Audit log: **Audit log → Verify integrity** checks the hash chain. The database is
   `data/jarvis.db` (source install) or `%LOCALAPPDATA%\JARVIS\data\jarvis.db` (installed app).
 * Run the security tests: `.venv\Scripts\python -m pytest tests\test_security.py tests\test_security_audit.py`
+
+## Reporting a vulnerability
+
+Please don't open a public issue for a security problem. Contact the maintainer privately through their GitHub profile ([@Inshal-Rabbani](https://github.com/Inshal-Rabbani)) with the steps to reproduce, the version (`JARVIS.exe --check` shows it) and the impact. You'll get a reply as soon as possible, and fixes are credited in the changelog unless you'd rather stay anonymous.
