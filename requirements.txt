@@ -39,7 +39,7 @@ faster-whisper==1.2.1
 ctranslate2==4.9.1
 openwakeword==0.6.0
 onnxruntime==1.32.0
-piper-tts==1.8.0
+piper-tts==1.9.0
 # Optional: GPU speech recognition on NVIDIA (CUDA 12 runtime libraries, ~1 GB)
 # nvidia-cublas-cu12
 # nvidia-cudnn-cu12>=9,<10
