@@ -220,4 +220,4 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
 
 ## Reporting a vulnerability
 
-Please don't open a public issue for a security problem. Contact the maintainer privately through their GitHub profile ([@Inshal-Rabbani](https://github.com/Inshal-Rabbani)) with the steps to reproduce, the version (`JARVIS.exe --check` shows it) and the impact. You'll get a reply as soon as possible, and fixes are credited in the changelog unless you'd rather stay anonymous.
+Please don't open a public issue for a security problem. Report it privately with GitHub's **Report a vulnerability** button on the [Security tab](https://github.com/Inshal-Rabbani/ultron-ai-os/security/advisories/new), with the steps to reproduce, the version (`JARVIS.exe --check` shows it) and the impact. You'll get a reply as soon as possible, and fixes are credited in the changelog unless you'd rather stay anonymous.
