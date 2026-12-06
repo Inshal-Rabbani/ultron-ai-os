@@ -156,6 +156,29 @@ def _weather(orch, m):
     return _tool_task(f"Weather {city}".strip(), "weather", {"city": city} if city else {}, agent="assistant")
 
 
+@command(r"(?:(?:what(?:'s| is) (?:on )?(?:my|the|this) screen)|what am i looking at|look at (?:my|the|this) screen|"
+         r"describe (?:my|the|this) screen|screen (?:pe|par|mein) kya hai|ye kya hai|what is this|"
+         r"help me with (?:this|that|what'?s on (?:my|the) screen)(?: screen)?)\??" + _PLEASE)
+def _look_at_screen(orch, m):
+    q = ("Help me with what's on the screen: explain it briefly and tell me the next step."
+         if m.group(0).lower().startswith("help") else "")
+    return _tool_task("Looking at your screen", "look_at_screen", {"question": q} if q else {}, agent="computer")
+
+
+@command(r"(?:read|explain|what does|what is) (?:this|the|that|my) (?:error|message|popup|pop-up|dialog|warning)"
+         r"(?: box)?(?: say| mean| on (?:the|my) screen)?\??" + _PLEASE)
+def _explain_error(orch, m):
+    q = ("Read the error/message on the screen word for word, then explain in plain words what it means and how to "
+         "fix it.")
+    return _tool_task("Reading the message on screen", "look_at_screen", {"question": q}, agent="computer")
+
+
+@command(r"read (?:my|the|this) screen(?: text)?(?: for me)?|(?:copy|get) (?:the )?text (?:from|on) (?:my|the) screen"
+         + _PLEASE)
+def _read_screen(orch, m):
+    return _tool_task("Reading the text on screen", "read_screen_text", {}, agent="computer")
+
+
 @command(r"my (?:city|location|home town|hometown) is (?P<city>[a-z][a-z .'-]{1,40}?)" + _PLEASE)
 def _my_city(orch, m):
     city = m.group("city").strip().title()
@@ -378,7 +401,7 @@ def _windows(orch, m):
 @command(r"(what can you do|help|commands)")
 def _help(orch, m):
     return CommandResult(
-        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, system status, an overview of everything ('overview'), 'test providers' and "
+        "I can work offline on: opening apps ('open notepad'), volume ('volume 50', 'mute'), music ('next song', 'pause the music'), brightness ('brightness 60'), 'lock the computer', 'show desktop', screenshots, reading the screen ('read my screen', 'what's on my screen', 'explain this error'), system status, an overview of everything ('overview'), 'test providers' and "
         "'provider status' (AI, search and voice services, usage), daily briefing, "
         "reminders ('remind me in 10 minutes to stretch'), to-dos, 'remember that ...', listing windows, "
         "bookkeeping ('spent 500 on ads', 'received 2000 from Asha', 'sold 3 mugs for 900', 'business summary', "
@@ -390,7 +413,7 @@ def _help(orch, m):
         "'emergency stop'. Larger goals become objectives ('objective: build a script that sorts my Downloads, with tests', 'objectives', 'objective <id>', 'resume/cancel objective <id>'): I plan the steps, run them with the specialist agents in parallel where possible, check each against its tool output, repair failures and report what is and isn't done. With an AI provider connected (Claude API key or a local Ollama model) I can also "
         "write cited research reports ('research …', 'compare A vs B', with optional links or files), learn skills "
         "('learn … from <link>'), check and improve my own code ('self check', 'propose a fix for issue <id>'; "
-        "you approve every deployment), write and test code, operate apps and the browser, research markets and "
+        "you approve every deployment), write, fix and test code in the sandbox or your project folders, read and make PDFs, Word and Excel files, click things on screen by their text, operate apps and the browser, research markets and "
         "competitors, draft customer replies, plan YouTube content, and coordinate specialist agents.")
 
 

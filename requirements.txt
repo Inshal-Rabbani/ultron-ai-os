@@ -25,6 +25,14 @@ pypdf==7.2.0
 python-docx==1.2.0
 openpyxl==3.1.5
 markdown-it-py==4.3.0
+# Screen understanding (2.17): Windows' built-in offline OCR
+winrt-runtime==4.2.1
+winrt-Windows.Media.Ocr==4!10.0.28000.2957
+winrt-Windows.Graphics.Imaging==4!10.0.28000.2957
+winrt-Windows.Storage.Streams==4!10.0.28000.2957
+winrt-Windows.Globalization==4!10.0.28000.2957
+winrt-Windows.Foundation==4!10.0.28000.2957
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957
 # Voice (models: python scripts/setup_voice.py)
 sounddevice==0.5.6
 faster-whisper==1.2.1

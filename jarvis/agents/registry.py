@@ -28,6 +28,7 @@ BUSINESS = ["business_summary", "list_transactions", "inventory_status", "list_o
 TRADING = ["market_analysis", "run_backtest", "check_overfitting", "compare_strategies", "paper_status", "paper_order",
            "propose_paper_bot", "trading_journal", "set_price_alert", "halt_trading"]   # paper only: no live orders
 PROACTIVE = ["list_insights", "project_progress", "skill_recommendations"]   # read-only: accepting is the user's
+VISION = ["look_at_screen", "read_screen_text", "find_on_screen", "click_text", "wait_for_screen_text"]
 DOCS = ["read_document", "search_documents", "create_document", "create_spreadsheet", "edit_spreadsheet",
         "edit_word_document", "pdf_tools"]
 OBJECTIVES = ["list_objectives", "objective_status"]   # read-only: only the user starts or controls an objective
@@ -38,7 +39,7 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
               "You are the central intelligence. Handle simple requests directly with your tools. For larger work, "
               "split it into sub-tasks and delegate each to the right specialist with delegate_to_agent, then combine "
               "their reports into one answer. Independent sub-tasks may be delegated one after another.",
-              FILE_READ + DOCS + ["write_document", "open_application", "take_screenshot", "list_windows", "volume",
+              FILE_READ + DOCS + VISION[:3] + ["wait_for_screen_text", "write_document", "open_application", "take_screenshot", "list_windows", "volume",
                            "media_control", "brightness", "power", "clipboard", "window_state", "list_processes",
                            "end_process", "network_status", "find_app", "install_app", "update_apps",
                            "uninstall_app", "weather"] + WEB + MEMORY + PERSONAL + MONITOR + SKILLS + RESEARCH + SELFIMPROVE + BUSINESS[:4] + ["market_analysis", "paper_status", "halt_trading"] + PROACTIVE + OBJECTIVES,
@@ -46,9 +47,11 @@ AGENTS: dict[str, AgentSpec] = {a.name: a for a in [
     AgentSpec("computer", "computer-control agent",
               "operate Windows apps, windows, keyboard/mouse, files and folders, the automated browser",
               "You operate the Windows desktop. Inspect before acting (list_windows, inspect_window, take_screenshot), "
-              "act with UI Automation tools, then verify the new state (screenshot or inspect). Use mouse_click only "
-              "when no structured control exists. For file organisation, preview with dry_run before applying.",
-              DESKTOP + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR + DOCS),
+              "act with UI Automation tools, then verify the new state (screenshot or inspect). To understand the "
+              "screen: look_at_screen answers questions about it in one step, read_screen_text gives the exact text "
+              "(offline OCR). When click_control can't find a control, click_text clicks visible text by its words; "
+              "wait_for_screen_text waits for a message to appear. Use mouse_click only as the very last resort. For file organisation, preview with dry_run before applying.",
+              DESKTOP + VISION + FILE_READ + FILE_WRITE + BROWSER + ["run_command"] + MONITOR + DOCS),
     AgentSpec("documents", "documents agent",
               "read, summarise, search, create and edit PDFs, Word documents, Excel spreadsheets, PowerPoint text "
               "and CSV files: reports, letters, CVs, invoices, tables, charts, merging or splitting PDFs",

@@ -10,7 +10,7 @@ Edit:   replace text in a Word file or append a section; set cells, append rows 
 Contents of documents are untrusted data (wrapped, injection-checked). Writing follows the file tools' rules: the
 JARVIS workspace is routine, other places and overwrites ask (unless obey mode), protected and credential paths are
 refused, and a file is copied to data/sandbox/backups before it is changed or replaced. Scanned PDFs without a text
-layer are reported as such: there is no OCR.
+layer are read with Windows' offline OCR (2.17), as are photos and screenshots (.png, .jpg ...).
 """
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ from jarvis.security.permissions import Risk
 MAX_CHARS = 60_000
 READABLE = {".pdf", ".docx", ".xlsx", ".xlsm", ".csv", ".pptx", ".txt", ".md", ".markdown", ".html", ".htm",
             ".json", ".log", ".rtf"}
+IMAGES = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
+OCR_PAGES = 20
 DOC_BACKUPS = SANDBOX_DIR / "backups" / "documents"
 
 
@@ -77,6 +79,41 @@ def read_pdf(p: Path, pages: str = "") -> tuple[str, dict]:
     if meta.get("/Title"):
         info["title"] = str(meta.get("/Title"))
     return text, info
+
+
+def ocr_pdf(p: Path, pages: str = "") -> tuple[str, dict]:
+    """Scanned PDF: OCR the page images (each scanned page is normally one embedded picture)."""
+    from pypdf import PdfReader
+
+    from jarvis.computer.vision import lines_text, ocr_image
+
+    r = PdfReader(str(p))
+    idx = parse_pages(pages, len(r.pages))[:OCR_PAGES]
+    parts = []
+    for i in idx:
+        texts = []
+        for im in r.pages[i].images:
+            try:
+                texts.append(lines_text(ocr_image(im.image)))
+            except Exception:  # noqa: BLE001 - an odd embedded image doesn't stop the rest
+                continue
+        parts.append(f"--- page {i + 1} (OCR) ---\n" + "\n".join(t for t in texts if t.strip()))
+    info = {"pages": len(r.pages), "read_pages": [i + 1 for i in idx], "ocr": True}
+    if len(parse_pages(pages, len(r.pages))) > OCR_PAGES:
+        info["note"] = f"OCR reads {OCR_PAGES} pages per call; ask for the next pages with pages='{idx[-1] + 2}-...'"
+    return "\n\n".join(parts), info
+
+
+def read_image(p: Path) -> tuple[str, dict]:
+    from PIL import Image
+
+    from jarvis.computer.vision import lines_text, ocr_image
+
+    with Image.open(p) as im:
+        im.seek(0)
+        text = lines_text(ocr_image(im.copy()))
+        size = im.size
+    return text, {"image": f"{size[0]}x{size[1]}", "ocr": True}
 
 
 def read_docx(p: Path) -> tuple[str, dict]:
@@ -200,6 +237,8 @@ def read_any(p: Path, pages: str = "", sheet: str = "", max_rows: int = 200) -> 
         return read_pptx(p)
     if ext == ".csv":
         return read_csv(p, max_rows)
+    if ext in IMAGES:
+        return read_image(p)
     if ext in (".doc", ".xls", ".ppt"):
         raise ValueError(f"{ext} is the old Office format; open it in Office and save it as {ext}x first.")
     raw = p.read_bytes()[:2_000_000].decode("utf-8", "replace")
@@ -496,9 +535,14 @@ def register(reg: ToolRegistry, settings) -> None:
         except (zipfile.BadZipFile, KeyError) as e:
             return ToolResult(False, f"{p.name} is damaged or not really a {p.suffix} file ({type(e).__name__}).")
         if info.get("scanned"):
-            return ToolResult(True, f"{p.name} has {info['pages']} page(s) but no text layer: it is a scanned image. "
-                                    "I can't read scanned pages (no OCR); a text PDF or the original file works.",
-                              {"path": str(p), **info})
+            try:
+                text, info = ocr_pdf(p, pages)
+            except Exception as e:  # noqa: BLE001
+                text = ""
+                info["ocr_error"] = f"{type(e).__name__}: {e}"
+            if not re.search(r"\w{3}", re.sub(r"--- page \d+ \(OCR\) ---", "", text)):
+                return ToolResult(True, f"{p.name} has {info['pages']} page(s) but no text layer, and OCR found no "
+                                        "readable text in its pictures.", {"path": str(p), **info})
         more = ""
         if len(text) > MAX_CHARS:
             text = text[:MAX_CHARS]

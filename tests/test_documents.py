@@ -177,7 +177,7 @@ def test_pdf_merge_extract_rotate(jarvis, docs):
 def test_scanned_pdf_is_reported_honestly(jarvis, docs):
     _pdf(docs / "scan.pdf", 2)
     r = run(jarvis, "read_document", path=str(docs / "scan.pdf"))
-    assert r.ok and "scanned" in r.output and "no OCR" in r.output and r.data["pages"] == 2
+    assert r.ok and "no text layer" in r.output and "OCR found no readable text" in r.output and r.data["pages"] == 2
 
 
 def test_read_powerpoint_csv_and_old_formats(jarvis, docs):

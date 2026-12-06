@@ -113,6 +113,17 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
   to `data/sandbox/backups/documents` before it is replaced or changed. PDF tools never modify their inputs.
 * Excel files are opened with openpyxl, which never runs macros; `.xlsm` macros are kept, not executed.
 
+## Screen understanding (2.17)
+
+* OCR runs locally (Windows.Media.Ocr); `read_screen_text`, `find_on_screen`, `click_text` and
+  `wait_for_screen_text` send nothing anywhere. `look_at_screen` sends one downscaled screenshot to the active AI
+  provider, as `take_screenshot` already did; anything visible on screen (open chats, documents) goes with it.
+* Screen text is untrusted: wrapped, injection-checked; a page that shows an injection taints the task.
+* `click_text` risk follows the words clicked: input by default, destructive for Delete/Uninstall/Erase/Discard,
+  external for Send/Post/Publish/Submit/Share, financial for Pay/Buy/Checkout/Place order (always denied, even
+  in obey mode). It clicks only text it found on screen and reports whether the screen changed.
+* Tests never capture or click the real screen (synthetic images, fake mouse).
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and
