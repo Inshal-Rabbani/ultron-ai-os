@@ -53,3 +53,13 @@ def workdir():
     d.mkdir(parents=True)
     yield d
     shutil.rmtree(d, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _gemini_cooling_reset():
+    """2.19: the Gemini rate-limit cool-down is process-wide; no test may inherit another test's."""
+    from jarvis.integrations.llm import gemini_provider
+
+    gemini_provider._COOLING.clear()
+    yield
+    gemini_provider._COOLING.clear()

@@ -138,6 +138,11 @@ job in progress can overshoot it slightly; set a hard spending limit in the prov
   stops auto-approving there. Addresses are validated; the agent is told never to invent them.
 * Attachments are saved to the workspace, never opened or run; program and script types are refused.
 
+## Speed changes (2.19)
+
+* Narrowing the main agent's tool list only removes tools from a request; it never adds any or changes a tool's risk level or approval. Specialists keep their own fixed sets.
+* The strong backup is a free provider (Groq). Paid providers are still never used as a fallback unless `allow_paid_fallback` is on. Background jobs use the light model only on Gemini (free); they are never moved to a paid provider.
+
 ## Remaining risks (by design or not yet addressed)
 
 * **The sandbox isn't a VM.** Approved code runs as your Windows user. It can read anything you can read and

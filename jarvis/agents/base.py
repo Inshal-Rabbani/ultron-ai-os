@@ -272,10 +272,23 @@ def run_agent(services: "Services", spec: AgentSpec, objective: str, handle: "Ta
     provider = provider or (services.router.active_provider() if services.router else None)
     if provider is None:
         raise LLMError("No AI provider is available.")
-    tools = [t.schema() for t in services.tools.subset(spec.tools)]
+    from jarvis.agents.registry import select_tools
+    from jarvis.core.tools import USER_SOURCES
+
+    recent = " ".join(h.get("content", "")[:500] for h in (history or [])[-4:])
+    names = select_tools(spec, objective + " " + recent) if services.settings.get("llm.focused_tools", True)         else spec.tools
+    tools = [t.schema() for t in services.tools.subset(names)]
     if spec.can_delegate and depth == 0:
         tools.append(delegate_schema(specialists()))
-    session = provider.session(system_prompt(services, spec, objective), tools, spec.complexity, history)
+    complexity = spec.complexity
+    if getattr(provider, "name", "") == "gemini" and handle.task.source not in USER_SOURCES             and services.settings.get("llm.background_light_model", True):
+        complexity = "light"          # schedules, scans and agent jobs: keep the main model's quota for the user
+    system = system_prompt(services, spec, objective)
+    if len(names) < len(spec.tools) and spec.can_delegate and depth == 0:
+        system += ("\nYour tools are focused on this request. When it needs something you don't have a tool for "
+                   "(email, calendar, documents, code, files, apps, the screen, research, business, trading, skills), "
+                   "delegate it to the specialist that has it instead of saying you can't.")
+    session = provider.session(system, tools, complexity, history)
     services.activity(spec.name, "think", f"Working on: {objective[:200]}", handle.task.id)
 
     max_iter = int(services.settings.get("llm.max_tool_iterations", 30))

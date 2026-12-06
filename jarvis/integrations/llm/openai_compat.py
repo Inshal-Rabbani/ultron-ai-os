@@ -144,5 +144,5 @@ class GroqProvider(OpenAICompatProvider):
     label = "Groq"
     key_name = "GROQ_API_KEY"
     base_url = "https://api.groq.com/openai/v1"
-    defaults = ("openai/gpt-oss-120b", "llama-3.1-8b-instant")
+    defaults = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
     vision_hints = ("llama-4", "vision")

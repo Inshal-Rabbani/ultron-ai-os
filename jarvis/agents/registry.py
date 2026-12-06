@@ -191,3 +191,51 @@ def route(text: str) -> str:
     if len(hits) > 1 and hits[1][0] >= 1 and hits[0][0] - hits[1][0] < 2:
         return "orchestrator"  # spans several domains: let the orchestrator delegate
     return hits[0][1]
+
+
+# ---- 2.19: send the orchestrator only the tools a request can use ----------------------------------------------------
+# Every tool description is sent with every AI call: all 90 cost ~6,000 tokens and make the model slower and more
+# likely to pick a wrong tool. The orchestrator gets a small core set plus the groups the request (or the recent
+# conversation) is about; anything else is one delegate_to_agent away, and specialists keep their full sets.
+CORE = ["web_search", "fetch_url", "open_application", "take_screenshot", "look_at_screen", "read_screen_text",
+        "search_memory", "propose_memory", "add_todo", "list_todos", "set_reminder", "system_status", "weather",
+        "volume", "media_control", "daily_briefing", "list_windows", "write_document"]
+TOOL_GROUPS: list[tuple[str, list[str]]] = [
+    (r"e-?mail|gmail|inbox|\bmails?\b|unread|reply|calendar|meeting|appointment|event|invite|schedule|agenda|"
+     r"google", GOOGLE),
+    (r"\bpdfs?\b|word|docx|excel|spreadsheet|xlsx|csv|powerpoint|pptx|slides?|document|resume|\bcv\b|letter|report|"
+     r"invoice|table|chart", DOCS),
+    (r"\bfiles?\b|folders?|director|download|desktop|documents|disk|drive|path|\.(?:txt|md|json|log)\b",
+     FILE_READ),
+    (r"screen|click|button|window|error|popup|dialog|wait (?:for|until)|appears?", VISION + ["window_state"]),
+    (r"brightness|power|shut ?down|restart|sleep|lock|clipboard|copy|paste|minimi[sz]e|maximi[sz]e|process|ram|"
+     r"memory usage|cpu|kill|end task|frozen|network|wi-?fi|internet|ping|\bip\b",
+     ["brightness", "power", "clipboard", "window_state", "list_processes", "end_process", "network_status"]),
+    (r"install|uninstall|update|upgrade|winget|\bapps?\b|program|software", ["find_app", "install_app",
+                                                                              "update_apps", "uninstall_app"]),
+    (r"remind|todo|to-do|task|schedule|briefing|alarm|timer|deadline|done|complete", PERSONAL),
+    (r"watch|monitor|notify me|let me know|tell me when|alert", MONITOR),
+    (r"remember|recall|memory|project|know about me|preference|learned", MEMORY),
+    (r"skill|learn|teach|course|tutorial", SKILLS),
+    (r"research|compare|sources|report|study|investigate|cite|latest|news", RESEARCH),
+    (r"self ?check|health|improve|bug in (?:you|ultron|jarvis)|your code|fix yourself", SELFIMPROVE),
+    (r"business|sales|revenue|profit|expense|spent|income|ledger|inventory|stock|customer|opportunit",
+     BUSINESS[:4]),
+    (r"trad(?:e|ing)|crypto|bitcoin|btc|eth|market|portfolio|paper|backtest|halt", ["market_analysis",
+                                                                                     "paper_status",
+                                                                                     "halt_trading"]),
+    (r"insight|attention|progress|stalled|recommend", PROACTIVE),
+    (r"objective|goal|mission|long task|big task", OBJECTIVES),
+]
+
+
+def select_tools(spec: AgentSpec, text: str) -> list[str]:
+    """The orchestrator's tools for this request: core + matching groups, in the spec's order. Other agents keep all."""
+    if spec.name != "orchestrator" or not spec.tools:
+        return list(spec.tools)
+    low = (text or "").lower()
+    wanted = set(CORE)
+    for rx, names in TOOL_GROUPS:
+        if re.search(rx, low):
+            wanted.update(names)
+    return [t for t in spec.tools if t in wanted]

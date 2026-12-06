@@ -20,11 +20,30 @@ log = logging.getLogger(__name__)
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
+# 2.19: a model whose free-tier quota ran out is skipped until Google says it's available again, instead of being tried
+# (and waited on) for every request. Shared by all sessions.
+_COOLING: dict[str, float] = {}
+
+
+def cool(model: str, seconds: float) -> None:
+    _COOLING[model] = time.time() + max(5.0, min(float(seconds), 6 * 3600))
+
+
+def cooling(model: str) -> float:
+    """Seconds until the model may be used again (0 = usable)."""
+    left = _COOLING.get(model, 0) - time.time()
+    if left <= 0:
+        _COOLING.pop(model, None)
+        return 0.0
+    return left
+
 
 class GeminiSession(ChatSession):
     def __init__(self, provider: "GeminiProvider", model: str, thinking: str, system: str,
                  tools: list[dict[str, Any]], history: list[dict[str, str]] | None, fallback_model: str = ""):
         self.p, self.model, self.thinking, self.fallback_model = provider, model, thinking, fallback_model
+        if fallback_model and fallback_model != model and cooling(model):
+            self.model, self.fallback_model = fallback_model, ""      # known to be over quota: don't even try
         self.system = system
         self.tools = [{"functionDeclarations": [{"name": t["name"], "description": t["description"],
                                                  "parametersJsonSchema": t["input_schema"]} for t in tools]}] \
@@ -86,13 +105,18 @@ class GeminiSession(ChatSession):
         if not key:
             raise LLMError("GEMINI_API_KEY is not set", kind="auth")
         t0 = time.time()
+        has_fallback = bool(self.fallback_model and self.fallback_model != self.model)
         try:
+            # with a fallback ready, never sit waiting on a rate-limited model: switch at once
             data = post_json("Gemini", f"{BASE}/{self.model}:generateContent", {"x-goog-api-key": key},
-                             self._body(), self.p.timeout)
+                             self._body(), self.p.timeout, retries=0 if has_fallback else 2)
         except LLMError as e:
-            # one model's free-tier quota is separate from another's: try the lighter model once before failing
-            if e.kind == "rate_limit" and self.fallback_model and self.fallback_model != self.model:
-                log.info("Gemini %s rate limited; trying %s", self.model, self.fallback_model)
+            if e.kind == "rate_limit":
+                cool(self.model, e.retry_after or 60)
+            # one model's free-tier quota is separate from another's: use the lighter model until it recovers
+            if e.kind == "rate_limit" and has_fallback:
+                log.info("Gemini %s rate limited for %.0fs; using %s", self.model, cooling(self.model),
+                         self.fallback_model)
                 self.model, self.fallback_model = self.fallback_model, ""
                 return self._call()
             self.p.record(self.model, False, t0, error=e)
@@ -153,7 +177,13 @@ class GeminiProvider(LLMProvider):
             return g if not g[0] else (True, f"key set · {self.model_for('complex')[0]}")
         return (True, "key set") if secret("GEMINI_API_KEY") else (False, "No GEMINI_API_KEY")
 
+    def primary_cooling(self) -> float:
+        """Seconds until the main model is off its rate limit (the router may prefer a strong free backup)."""
+        return cooling(self.model_for("complex")[0])
+
     def model_for(self, complexity: str) -> tuple[str, str]:
+        if complexity == "light":       # background jobs: the light model, so the user's requests keep the main one
+            return (self.settings.get("llm.gemini_model_fallback", "gemini-3.5-flash-lite"), "low")
         if complexity == "simple":
             return (self.settings.get("llm.gemini_model_simple", "gemini-3.5-flash"),
                     self.settings.get("llm.gemini_thinking_simple", "low"))

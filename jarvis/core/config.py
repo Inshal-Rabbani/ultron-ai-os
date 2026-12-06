@@ -90,7 +90,12 @@ DEFAULTS: dict[str, Any] = {
         "openai_model_complex": "gpt-5",
         "openai_model_simple": "gpt-5-mini",
         "groq_model_complex": "openai/gpt-oss-120b",
-        "groq_model_simple": "llama-3.1-8b-instant",
+        "groq_model_simple": "openai/gpt-oss-20b",
+        # 2.19 responsiveness: send the orchestrator only the tool groups a request needs; background jobs on Gemini
+        # use the light model; when Gemini's main model is rate-limited, try a strong backup (Groq) before flash-lite.
+        "focused_tools": True,
+        "background_light_model": True,
+        "prefer_strong_backup": True,
     },
     # V2.12 providers: enabled, optional daily call limit and monthly budget (USD, needs usage.prices) per provider
     "providers": {name: {"enabled": True, "daily_limit": 0, "monthly_budget_usd": 0, "timeout_s": 0}

@@ -118,6 +118,13 @@ class ModelRouter:
             if name != pref and self._paid(name) and not allow_paid:
                 continue
             out.append(name)
+        # 2.19: Gemini's main model is over its free quota (only its light model is left): a strong free backup
+        # (Groq's gpt-oss-120b) answers better and faster than the light model
+        if len(out) > 1 and out[0] == "gemini" and "groq" in out and self.settings.get("llm.prefer_strong_backup", True):
+            g = self.providers.get("gemini")
+            if g is not None and getattr(g, "primary_cooling", lambda: 0)() > 0:
+                out.remove("groq")
+                out.insert(0, "groq")
         return out
 
     def complex_provider(self) -> LLMProvider | None:
