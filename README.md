@@ -1,8 +1,60 @@
-# PROJECT JARVIS
+<div align="center">
 
-A voice-controlled personal AI operating system for Windows 11. JARVIS plans, executes and verifies tasks
-on your PC. It coordinates specialist agents, keeps an approved long-term memory, and routes every action
-through a security gate that has an audit trail and an emergency stop.
+# ULTRON — Project JARVIS
+
+**A voice-controlled personal AI operating system for Windows 11.**
+
+ULTRON plans, executes and *verifies* tasks on your PC: specialist agents, 150+ tools, an approved long-term memory,
+and a security gate with approvals, an audit trail and an emergency stop.
+
+![Python 3.11](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
+![Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D6?logo=windows&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-677%20passing-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-red)
+
+![ULTRON command center](docs/images/command-center.png)
+
+</div>
+
+## Highlights
+
+- **Talk to it.** Wake word, offline speech recognition and a local voice; it understands typos and Hinglish.
+- **Controls your PC.** Apps, windows, volume, brightness, files, installs (winget), and the screen itself: offline
+  OCR, "look at my screen", clicking buttons by their text.
+- **Specialist agents.** An orchestrator delegates to computer, research, engineering, documents, business,
+  trading-lab, content, assistant and memory agents, each with its own tool set.
+- **Gets real work done.** Writes and tests code, creates and edits Word / Excel / PDF files, Gmail and Google
+  Calendar, cited research reports, exact maths and conversions, news, Wikipedia, image and zip tools.
+- **Long goals.** Objectives are planned into phases, run in parallel where possible, checked against tool output
+  and repaired on failure.
+- **Multi-provider AI.** Gemini, OpenAI, Groq, Anthropic or local Ollama, with rate-limit cool-downs, failover and
+  budgets; paid providers are never used silently.
+- **Safe by design.** Risk-based approvals, prompt-injection defence for web and email content, credentials in
+  Windows Credential Manager, a hash-chained audit log, an emergency stop, and no live trading. See
+  [SECURITY.md](SECURITY.md).
+
+## Architecture
+
+```
+voice / chat / HUD ──► orchestrator ──► specialist agents ──► tools (150+)
+                          │                    │                  │
+                     model router        task engine        security gate ──► approvals · audit log
+                (Gemini · OpenAI · Groq   (plan, run,       (risk levels, obey mode,
+                 · Claude · Ollama)        verify)           injection checks, e-stop)
+                          │
+                 memory (SQLite + semantic index) · skills · research · objectives · proactive insights
+```
+
+| Folder | What lives there |
+|---|---|
+| `jarvis/core` | orchestrator, tools registry, commands, settings, events |
+| `jarvis/agents` | agent definitions, routing, the agent loop |
+| `jarvis/computer` | desktop, files, screen/OCR, documents, coding, utilities |
+| `jarvis/integrations` | AI providers, Google (Gmail/Calendar), provider hub |
+| `jarvis/security` | permissions, guard, credentials, audit log |
+| `jarvis/memory`, `learning`, `research`, `objectives`, `proactive`, `business`, `trading` | the V2 subsystems |
+| `jarvis/interface`, `jarvis/voice` | the Qt HUD and the voice pipeline |
+| `tests` | 677 automated tests (fakes only: no real accounts, screen or network) |
 
 ## Quick start
 
@@ -17,7 +69,7 @@ cd D:\Jarvis
 ### Installed app (no Python needed)
 
 Build once with `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`. This runs the tests, then
-produces `dist\JARVIS\JARVIS.exe` and `dist\JARVIS-1.0.0-win64.zip`. To install from the unzipped folder, run
+produces `dist\JARVIS\JARVIS.exe` and `dist\JARVIS-<version>-win64.zip`. To install from the unzipped folder, run
 `powershell -ExecutionPolicy Bypass -File install.ps1` (add `-Desktop` for a desktop shortcut). The installer:
 
 * installs per user into `%LOCALAPPDATA%\Programs\JARVIS`, with no administrator rights;
@@ -201,3 +253,7 @@ SECURITY.md             security review, fixes and residual risks
 9. ✅ Monitoring & recovery (health monitor, watchers, self-healing, crash hooks, agent recovery, provider failover, task retry)
 10. ✅ Security review, more tests, Windows packaging (PyInstaller + installer)
 11. ◻ Mobile remote access (later milestone; needs an authenticated, encrypted channel designed with the same approval model)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

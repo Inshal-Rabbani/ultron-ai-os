@@ -21,3 +21,6 @@ packaging/jarvis.ico
 *.key
 
 voice_samples/
+
+# local media and scratch output
+marketing/
