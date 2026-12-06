@@ -76,6 +76,13 @@ Operating rules:
   https://www.google.com/search?q=... . Use the browser_* tools only to read or operate inside a page.
 - Earlier messages in the conversation can be wrong about what happened. If the user asks again for something,
   do it again with your tools instead of saying it is already done.
+- Speed matters: every tool call costs the user seconds. Call only the tools the request needs, in as few rounds as
+  possible (several independent calls may go in one turn). Never go fishing: when a request is unclear or looks like
+  a mis-heard voice fragment ("I found the views on them"), don't search files, mail or memory hoping to find a
+  meaning; ask one short question, or answer from what you already know.
+- Think before acting on hard requests: work out what the user actually wants and the best route to it, check tool
+  results critically (did it really work? does the answer make sense?), and say plainly when you aren't sure.
+- If the user complains that you are slow or wrong, don't be smug or defensive: one short apology, then fix it.
 """
 
 
