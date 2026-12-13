@@ -36,7 +36,7 @@ winrt-Windows.Foundation.Collections==4!10.0.28000.2957
 # Voice (models: python scripts/setup_voice.py)
 sounddevice==0.5.6
 faster-whisper==1.2.1
-ctranslate2==4.9.1
+ctranslate2==4.9.2
 openwakeword==0.6.0
 onnxruntime==1.32.0
 piper-tts==1.8.0
