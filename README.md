@@ -2,10 +2,9 @@
 
 # ULTRON — Project JARVIS
 
-**A voice-controlled personal AI operating system for Windows 11.**
+**A Windows 11 desktop assistant that turns voice and text requests into actions.**
 
-ULTRON plans, executes and *verifies* tasks on your PC: specialist agents, 150+ tools, an approved long-term memory,
-and a security gate with approvals, an audit trail and an emergency stop.
+[Quick start](#quick-start) · [Architecture](#architecture) · [AI providers](#ai-providers) · [Security model](#security-model) · [Changelog](CHANGELOG.md)
 
 ![Python 3.11](https://img.shields.io/badge/python-3.11-blue?logo=python&logoColor=white)
 ![Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D6?logo=windows&logoColor=white)
@@ -16,6 +15,17 @@ and a security gate with approvals, an audit trail and an emergency stop.
 ![ULTRON command center](docs/images/command-center.png)
 
 </div>
+
+## Follow a request
+
+A request enters through the desktop interface, voice service or command line. The [orchestrator](jarvis/core/orchestrator.py) selects a [specialist](jarvis/agents/) and the appropriate [tools](jarvis/core/tools.py). The [permission checks](jarvis/security/) determine which actions need approval. The assistant then checks the tool output and reports what happened.
+
+| Start here | What to do |
+| :--- | :--- |
+| First launch | Follow the [setup steps](#quick-start) and run `python main.py --check` inside the environment. |
+| Explore the code | Start with [main.py](main.py) and [service initialization](jarvis/app.py), then follow the request through the [agent loop](jarvis/agents/). |
+| Evaluate permissions | Read the [security review](SECURITY.md) before connecting accounts or authorizing desktop actions. |
+| Contribute | See the [contributor guide](CONTRIBUTING.md), [test suite](tests/) and [CI workflow](.github/workflows/ci.yml). |
 
 ## Highlights
 
@@ -30,21 +40,11 @@ and a security gate with approvals, an audit trail and an emergency stop.
   and repaired on failure.
 - **Multi-provider AI.** Gemini, OpenAI, Groq, Anthropic or local Ollama, with rate-limit cool-downs, failover and
   budgets; paid providers are never used silently.
-- **Safe by design.** Risk-based approvals, prompt-injection defence for web and email content, credentials in
+- **Permissions and audit logs.** Risk-based approvals, prompt-injection defence for web and email content, credentials in
   Windows Credential Manager, a hash-chained audit log, an emergency stop, and no live trading. See
   [SECURITY.md](SECURITY.md).
 
 ## Architecture
-
-```
-voice / chat / HUD ──► orchestrator ──► specialist agents ──► tools (150+)
-                          │                    │                  │
-                     model router        task engine        security gate ──► approvals · audit log
-                (Gemini · OpenAI · Groq   (plan, run,       (risk levels, obey mode,
-                 · Claude · Ollama)        verify)           injection checks, e-stop)
-                          │
-                 memory (SQLite + semantic index) · skills · research · objectives · proactive insights
-```
 
 | Folder | What lives there |
 |---|---|
@@ -70,7 +70,10 @@ py -3.11 -m venv .venv
 .venv\Scripts\python main.py            # desktop app (or double-click run_jarvis.bat)
 .venv\Scripts\python main.py --cli      # text console
 .venv\Scripts\python main.py --check    # environment / provider / voice report
-.venv\Scripts\python -m pytest tests    # test suite
+
+# Optional development dependencies and tests
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest tests
 ```
 
 ### Installed app (no Python needed)
