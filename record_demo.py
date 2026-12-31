@@ -13,10 +13,10 @@ from unittest.mock import patch
 
 
 def record(folder):
-    os.environ.update(QT_QPA_PLATFORM="offscreen", JARVIS_CREDENTIAL_STORE="off",
+    os.environ.update(QT_QPA_PLATFORM="windows", JARVIS_CREDENTIAL_STORE="off",
                       JARVIS_HOME=str(folder))
     from PySide6.QtCore import QTimer, Qt
-    from PySide6.QtGui import QImage
+    from PySide6.QtGui import QFont, QFontDatabase, QImage, QRawFont
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     import imageio_ffmpeg
@@ -36,6 +36,16 @@ def record(folder):
             return {}
 
     app = QApplication([])
+    # The offscreen backend on Windows does not reliably discover system fonts.
+    # Keep the widget capture, but use the Windows platform's native font database.
+    fonts = Path(os.environ["WINDIR"]) / "Fonts"
+    for name in ("segoeui.ttf", "seguisb.ttf", "seguiemj.ttf", "consola.ttf"):
+        if (fonts / name).is_file():
+            QFontDatabase.addApplicationFont(str(fonts / name))
+    font = QFont("Segoe UI", 10)
+    raw = QRawFont.fromFont(font)
+    assert raw.isValid() and all(raw.glyphIndexesForString("ULTRON 123")), "Missing UI font"
+    app.setFont(font)
     app.setStyleSheet(QSS)
     with patch("jarvis.app.load_secrets"):
         j = Jarvis()
