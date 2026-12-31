@@ -1,6 +1,6 @@
 <div align="center">
 
-# ULTRON — Project JARVIS
+![ULTRON — Project JARVIS · Voice and text · Windows 11 · Python](overview.png)
 
 **A Windows 11 desktop assistant that turns voice and text requests into actions.**
 
