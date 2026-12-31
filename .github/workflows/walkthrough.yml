@@ -1,0 +1,31 @@
+name: Windows UI walkthrough
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'record_demo.py'
+      - '.github/workflows/walkthrough.yml'
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install Qt, application essentials and the video encoder
+        run: python -m pip install PySide6 python-dotenv httpx psutil numpy pillow pywin32 imageio-ffmpeg
+      - name: Run the isolated Qt demo and check both replies
+        run: python record_demo.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultron-windows-demo
+          path: windows-demo.mp4
+          if-no-files-found: error
+          retention-days: 7
