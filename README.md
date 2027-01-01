@@ -1,6 +1,6 @@
 ![ULTRON · Windows voice and text assistant](overview.png)
 
-[**Watch the 36-second demo**](https://inshal-rabbani.github.io/ultron-ai-os/) · [Windows release](https://github.com/Inshal-Rabbani/ultron-ai-os/releases/latest) · [Quick start](#quick-start) · [Technical guide](docs/technical-guide.md)
+[**Watch ULTRON on Windows**](https://inshal-rabbani.github.io/ultron-ai-os/) · [Windows release](https://github.com/Inshal-Rabbani/ultron-ai-os/releases/latest) · [Quick start](#quick-start) · [Technical guide](docs/technical-guide.md)
 
 ULTRON is a Windows 11 assistant for voice and text. Ask for a calculation and the local command handler can answer directly. Ask it to open an app and it creates a task with a tool, arguments and a result to check.
 
@@ -23,6 +23,8 @@ py -3.11 -m venv .venv
 .venv\Scripts\python main.py --check
 .venv\Scripts\python main.py
 ```
+
+The [Windows recording](windows-demo.mp4) shows the actual Qt command center and conversation on a clean Windows runner. A [script](record_demo.py) types two offline questions and verifies both replies before the [workflow](.github/workflows/walkthrough.yml) saves the video. The microphone, language providers and screen attachments stay off. [See the recording run](https://github.com/Inshal-Rabbani/ultron-ai-os/actions/runs/53018914068).
 
 The [offline demo](offline_demo.py) exercises the actual [command router](jarvis/core/commands.py). It checks two answers and inspects the last task before execution. It needs no API key.
 
